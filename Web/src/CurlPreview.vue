@@ -45,6 +45,7 @@ onUnmounted(reset)
   <section ref="panel" class="preview" aria-label="cURL 命令">
     <div class="bar">
       <strong>cURL 命令</strong>
+      <slot />
       <button @click="copy" aria-live="polite">
         <Check v-if="feedback === '已复制'" :size="15"/><Copy v-else :size="15"/>
         {{ feedback || '复制' }}

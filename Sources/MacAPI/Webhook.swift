@@ -42,9 +42,30 @@ struct ScriptForm: Codable, Sendable {
         let required: Bool?
     }
 
+    struct Button: Codable, Sendable {
+        let label: String
+        let query: [String: String]
+    }
+
     let title: String?
     let body: Field?
     let query: [String: Field]?
+    let buttons: [Button]?
+
+    func validate(parameters: [String]) throws {
+        let allowed = Set(parameters)
+        let inputs = Set((query ?? [:]).keys)
+        guard inputs.isSubset(of: allowed) else {
+            throw HTTPError(.internalServerError, message: "Unsupported form parameter")
+        }
+        guard let buttons else { return }
+        let fixed = allowed.subtracting(inputs)
+        guard !buttons.isEmpty, buttons.allSatisfy({ button in
+            !button.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !button.query.isEmpty && Set(button.query.keys).isSubset(of: fixed)
+                && button.query.values.allSatisfy { !$0.isEmpty && !$0.utf8.contains(0) }
+        }) else { throw HTTPError(.internalServerError, message: "Invalid form buttons") }
+    }
 }
 
 struct ScriptOptions: Decodable, Sendable {
@@ -66,6 +87,7 @@ struct ScriptOptions: Decodable, Sendable {
 struct ScriptCatalog: Encodable, Sendable {
     struct Entry: Encodable, Sendable {
         let path: String
+        let directory: String
         let parameters: [String]
         let form: ScriptForm?
     }
@@ -101,15 +123,23 @@ struct ScriptMount: Sendable {
     let directory: URL
     let prefix: String
     static let extensions = ["sh", "bash", "zsh", "py", "rb", "js", "pl"]
+    private static let reserved: Set<Substring> = ["api", "assets", "events", "health"]
+
+    private static func isReserved(_ path: String) -> Bool {
+        reserved.contains(path.dropFirst().prefix { $0 != "/" })
+    }
 
     init(directory: URL, prefix: String) throws {
-        guard prefix.wholeMatch(of: /(\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+/) != nil,
-            let first = prefix.split(separator: "/").first,
-            !["api", "assets", "events", "health"].contains(String(first)),
+        guard prefix == "/" || prefix.wholeMatch(of: /(\/[a-zA-Z0-9][a-zA-Z0-9_-]*)+/) != nil,
+            !Self.isReserved(prefix),
             (try? directory.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
         else { throw HTTPError(.badRequest, message: "Invalid webhook prefix or directory") }
-        self.prefix = prefix
+        self.prefix = prefix == "/" ? "" : prefix
         self.directory = directory.resolvingSymlinksInPath()
+    }
+
+    func matches(_ path: String) -> Bool {
+        path.hasPrefix(prefix + "/") && path != "/" && !Self.isReserved(path)
     }
 
     private static let maxDepth = 12
@@ -130,6 +160,7 @@ struct ScriptMount: Sendable {
                 else { continue }
                 if flags.isDirectory == true {
                     let name = file.lastPathComponent
+                    if path.isEmpty && Self.reserved.contains(name[...]) { continue }
                     if depth < Self.maxDepth && Self.validSegment(name) {
                         try? scan(file, path + "/" + name, depth: depth + 1)
                     }
@@ -143,12 +174,14 @@ struct ScriptMount: Sendable {
         return candidates.sorted().compactMap { path in
             guard let script = try? lookup(path) else { return nil }
             let options = script.options
-            return ScriptCatalog.Entry(path: path, parameters: options.allowedParameters, form: options.form)
+            let folder = path.dropFirst(prefix.count + 1).split(separator: "/").dropLast().joined(separator: "/")
+            return ScriptCatalog.Entry(
+                path: path, directory: folder, parameters: options.allowedParameters, form: options.form)
         }
     }
 
     func lookup(_ path: String) throws -> Script {
-        guard path.hasPrefix(prefix + "/") else { throw HTTPError(.notFound) }
+        guard matches(path) else { throw HTTPError(.notFound) }
         let parts = path.dropFirst(prefix.count + 1).split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count <= Self.maxDepth, parts.allSatisfy({ Self.validSegment(String($0)) })
         else { throw HTTPError(.notFound) }
@@ -179,9 +212,7 @@ struct ScriptMount: Sendable {
                 let config = try? JSONDecoder().decode(ScriptOptions.self, from: data),
                 (1...600).contains(config.timeout ?? 30), (1...16).contains(config.concurrency ?? 2)
             else { throw HTTPError(.internalServerError, message: "Invalid script configuration") }
-            if let fields = config.form?.query, !Set(fields.keys).isSubset(of: config.allowedParameters) {
-                throw HTTPError(.internalServerError, message: "Unsupported form parameter")
-            }
+            try config.form?.validate(parameters: config.allowedParameters)
             options = config
         } else if errno != ENOENT {
             throw HTTPError(.internalServerError)

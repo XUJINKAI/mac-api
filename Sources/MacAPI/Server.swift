@@ -74,7 +74,7 @@ struct Server: Sendable {
                     body: .init(byteBuffer: ByteBuffer(bytes: data)))
             }
             if path.hasPrefix("/assets/") { return try assets.serve(path) }
-            if let mount, path.hasPrefix(mount.prefix + "/") {
+            if let mount, mount.matches(path), !mount.prefix.isEmpty || (try? mount.lookup(path)) != nil {
                 throw HTTPError(.methodNotAllowed, headers: [.allow: "POST"])
             }
             throw HTTPError(.notFound)
@@ -90,7 +90,7 @@ struct Server: Sendable {
         }
         let body = try await request.body.collect(upTo: 65536)
         let data = Data(body.readableBytesView)
-        if let mount, path.hasPrefix(mount.prefix + "/") {
+        if let mount, mount.matches(path) {
             return try await runner.run(mount.lookup(path), input: data, query: request.uri.query)
         }
         let payload: Payload

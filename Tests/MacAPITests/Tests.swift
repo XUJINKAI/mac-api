@@ -72,6 +72,29 @@ private func executable(_ file: URL) throws {
     }
 }
 
+@Test func rootMountKeepsNativeRoutes() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/")
+        for name in ["jobs", "api-tools", "api", "assets", "events", "health"] {
+            let folder = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try executable(folder.appendingPathComponent("run.sh"))
+        }
+        try Data(#"{"parameters":[],"form":{"title":"Run"}}"#.utf8)
+            .write(to: root.appendingPathComponent("jobs/run.json"))
+        let entries = try mount.list()
+        #expect(entries.map(\.path) == ["/api-tools/run", "/jobs/run"])
+        #expect(entries.map(\.directory) == ["api-tools", "jobs"])
+        #expect(entries.last?.parameters == [])
+        let script = try mount.lookup("/jobs/run")
+        #expect(throws: (any Error).self) { try script.environment("msg=hello") }
+        for path in ["/", "/health", "/api/run", "/assets/run", "/events/run", "/health/run"] {
+            #expect(!mount.matches(path))
+            #expect(throws: (any Error).self) { try mount.lookup(path) }
+        }
+    }
+}
+
 @Test func scriptCatalogFollowsLookupRules() throws {
     try fixture { root in
         let mount = try ScriptMount(directory: root, prefix: "/custom/hooks")
@@ -93,6 +116,7 @@ private func executable(_ file: URL) throws {
         try fm.createSymbolicLink(at: file("link.sh"), withDestinationURL: file("hello.sh"))
         let entries = try mount.list()
         #expect(entries.map(\.path) == ["/custom/hooks/hello", "/custom/hooks/tasks/nested"])
+        #expect(entries.map(\.directory) == ["", "tasks"])
         #expect(entries.map(\.parameters) == [["msg"], ["text", "a"]])
         let encoded = String(decoding: try jsonData(entries), as: UTF8.self)
         #expect(!encoded.contains(root.path))
@@ -128,6 +152,30 @@ private func executable(_ file: URL) throws {
     }
 }
 
+@Test func formButtonsUseAllowedParameters() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/c")
+        try executable(root.appendingPathComponent("run.sh"))
+        let config = root.appendingPathComponent("run.json")
+        let valid = #"{"parameters":["mode"],"form":{"buttons":[{"label":"Fast","query":{"mode":"fast"}}]}}"#
+        try Data(valid.utf8).write(to: config)
+        let entry = try #require(mount.list().first)
+        #expect(entry.form?.buttons?.first?.label == "Fast")
+        #expect(entry.form?.buttons?.first?.query == ["mode": "fast"])
+        for form in [
+            #"{"buttons":[]}"#,
+            #"{"buttons":[{"label":"Fast","query":{"other":"fast"}}]}"#,
+            #"{"buttons":[{"label":"","query":{"mode":"fast"}}]}"#,
+            #"{"buttons":[{"label":"Fast","query":{}}]}"#,
+            #"{"query":{"mode":{"label":"Mode"}},"buttons":[{"label":"Fast","query":{"mode":"fast"}}]}"#,
+        ] {
+            try Data(#"{"parameters":["mode"],"form":\#(form)}"#.utf8).write(to: config)
+            #expect(try mount.list().isEmpty)
+            #expect(throws: (any Error).self) { try mount.lookup("/c/run") }
+        }
+    }
+}
+
 @Test func scriptCatalogDepthLimit() throws {
     try fixture { root in
         let mount = try ScriptMount(directory: root, prefix: "/hooks")
@@ -137,6 +185,7 @@ private func executable(_ file: URL) throws {
         try executable(folder.appendingPathComponent("last.sh"))
         try executable(folder.appendingPathComponent("extra/too-deep.sh"))
         #expect(try mount.list().map(\.path) == ["/hooks/" + path + "/last"])
+        #expect(try mount.list().first?.directory == path)
     }
 }
 

@@ -132,13 +132,16 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 
 主配置里用 `webhook.enabled` 开关、`prefix` 前缀和 `directory` 目录控制脚本入口。默认关闭。启用后缺省前缀为 `/c`，缺省目录为配置文件旁的 `scripts`。不能占用首段 `api`、`assets`、`events`、`health`。前缀及路径段以字母或数字开头，后续只允许 ASCII 字母、数字、下划线和连字符。
 
-`GET /api/webhooks` 按需扫描配置的脚本目录，按调用路径排序，跳过禁用、重名、不可执行或配置无效的脚本。结果只包含开关状态、调用路径、可用查询参数名和可选表单，不包含本地目录、脚本源码或环境变量。未启用时返回 `{"enabled":false,"scripts":[]}`。示例配置的响应如下。
+设为 `"prefix": "/"` 时，`scripts/jobs/run.sh` 对应 `POST /jobs/run`。保留路径下的脚本不会出现在列表中，也不能通过 Webhook 调用。
+
+`GET /api/webhooks` 按需扫描配置的脚本目录，按调用路径排序，跳过禁用、重名、不可执行或配置无效的脚本。`directory` 表示脚本所在的相对目录，例如 `jobs/daily`，根目录用空字符串表示。它不含 URL 前缀或本机绝对路径。未启用时返回 `{"enabled":false,"scripts":[]}`。示例配置的响应如下。
 
 ```json
 {
   "enabled": true,
   "scripts": [{
     "path": "/c/notify/echo",
+    "directory": "notify",
     "parameters": ["msg"],
     "form": { "title": "回显文本", "body": { "label": "消息", "required": true } }
   }]
@@ -181,6 +184,23 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 - 省略 `form` 时，网页显示正文和所有可用查询参数。提供 `form` 后，只显示其中声明的字段。`"form": {}` 用于无参数脚本。`title` 缺省时使用脚本名。
 - `body` 使用多行输入框。`query` 的键必须在允许的查询参数中，空值不会发送。每个字段用 `label` 指定名称，`required` 默认为 `false`。
 - 必填检查仅在网页执行，脚本仍应校验输入。表单可被访问服务的客户端读取，请勿在其中填写密钥。
+
+用 `form.buttons` 将默认的「执行」换成一组按钮。每个按钮用 `label` 指定显示文字，点击后立即发送 POST，附带该按钮的固定查询参数和表单输入。例如下面两个按钮分别发送 `?mode=fast` 和 `?mode=full`。
+
+```json
+{
+  "parameters": ["mode"],
+  "form": {
+    "title": "运行检查",
+    "buttons": [
+      { "label": "快速", "query": { "mode": "fast" } },
+      { "label": "完整", "query": { "mode": "full" } }
+    ]
+  }
+}
+```
+
+声明 `buttons` 时至少提供一个按钮，每个按钮都需要非空标题和至少一个固定参数。参数名须在 `parameters` 中，且不能与 `form.query` 的输入框重名，参数值使用非空字符串。脚本仍需校验允许的值。点问号可切换预览并复制各按钮的 cURL 命令，不会执行脚本。
 
 ### 输入与输出
 

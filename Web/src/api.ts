@@ -30,10 +30,17 @@ export async function fetchPage(path: string, cursor?: string) {
 }
 
 type WebhookField = { label: string; required?: boolean }
+export type WebhookButton = { label: string; query: Record<string, string> }
 export type Webhook = {
   path: string
+  directory: string
   parameters: string[]
-  form?: { title?: string; body?: WebhookField; query?: Record<string, WebhookField> }
+  form?: {
+    title?: string
+    body?: WebhookField
+    query?: Record<string, WebhookField>
+    buttons?: WebhookButton[]
+  }
 }
 
 export async function runWebhook(path: string, body: string, query: URLSearchParams) {
