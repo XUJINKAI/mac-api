@@ -3,7 +3,7 @@
 mac-api 让你用手机或电脑上的浏览器遥控 Mac。你可以在网页上控制多媒体播放、调节系统音量，也可以通过 Webhook 调用 Mac 上的本地脚本。
 
 <p align="center">
-  <img src="docs/images/mac-api.png" width="600" alt="Mac 遥控器网页，展示播放器切换、专辑封面、播放进度、系统音量和音乐资料库搜索">
+  <img src="docs/images/mac-api.png" width="600" alt="Mac 遥控器手机界面，左侧为音乐播放和音量控制，右侧为 Webhook 示例脚本、cURL 命令和执行结果">
 </p>
 
 - **音乐与播客**　搜索 Apple Music 资料库、播放歌单，或搜索 Apple 播客并点播单集。
