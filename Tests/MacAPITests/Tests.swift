@@ -1,0 +1,218 @@
+import Foundation
+import Hummingbird
+import Shared
+import Testing
+
+@testable import MacAPI
+
+private func fixture(_ test: (URL) throws -> Void) throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    try test(root)
+}
+
+private func executable(_ file: URL) throws {
+    // An inert placeholder. Tests never spawn a process.
+    try Data().write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+}
+
+@Test func onDemandLookup() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/c/notify")
+        let url = root.appendingPathComponent("test.sh")
+        let config = root.appendingPathComponent("test.json")
+        let path = "/c/notify/test"
+        #expect(throws: (any Error).self) { try mount.lookup(path) }
+        try executable(url)
+        #expect(try mount.lookup(path).options.timeout == nil)
+        try Data(#"{"timeout":120,"parameters":["name"]}"#.utf8).write(to: config)
+        let script = try mount.lookup(path)
+        #expect(script.options.timeout == 120)
+        #expect(try script.environment("name=hello%20world")["name"] == "hello world")
+        #expect(throws: (any Error).self) { try script.environment("PATH=abc") }
+        try Data(#"{"enabled":false}"#.utf8).write(to: config)
+        #expect(throws: (any Error).self) { try mount.lookup(path) }
+        try Data("{".utf8).write(to: config)
+        #expect(throws: (any Error).self) { try mount.lookup(path) }
+        try FileManager.default.removeItem(at: config)
+        try FileManager.default.removeItem(at: url)
+        #expect(throws: (any Error).self) { try mount.lookup(path) }
+    }
+}
+
+@Test func invalidPathsAndAmbiguity() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/c")
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("task"), withIntermediateDirectories: true)
+        try executable(root.appendingPathComponent("task/foo.sh"))
+        try fm.createSymbolicLink(
+            at: root.appendingPathComponent("link"), withDestinationURL: root.appendingPathComponent("task"))
+        _ = try mount.lookup("/c/task/foo")
+        for path in [
+            "/c", "/cc/task/foo", "/c/../foo", "/c/link/foo", "/c/%2e%2e/foo", "/c/task//foo",
+            "/c/task/foo.sh", "/c/_task/foo",
+        ] {
+            #expect(throws: (any Error).self) { try mount.lookup(path) }
+        }
+        try executable(root.appendingPathComponent("task/foo.py"))
+        #expect(throws: (any Error).self) { try mount.lookup("/c/task/foo") }
+        #expect(throws: (any Error).self) { try ScriptMount(directory: root, prefix: "/api/music") }
+    }
+}
+
+@Test func switches() throws {
+    try fixture { root in
+        for config in ["{}", #"{"webhook":{"enabled":false}}"#] {
+            let mount = try JSONDecoder().decode(Configuration.self, from: Data(config.utf8)).mount(
+                relativeTo: root)
+            #expect(mount == nil)
+        }
+    }
+}
+
+@Test func singleDecoding() throws {
+    let queryString = "msg=%E4%BD%A0%E5%A5%BD+100%25%0AA%2BB%26C%2520"
+    #expect(try query(queryString)["msg"] == "你好 100%\nA+B&C%20")
+    for value in ["msg=%", "msg=%00", "msg=1&msg=2"] {
+        #expect(throws: (any Error).self) { try query(value) }
+    }
+}
+
+@Test func snapshotIsSmallAndConsistent() throws {
+    var player = Player(id: "player", title: "Demo", playing: false)
+    player.artwork = Data("artwork".utf8).base64EncodedString()
+    var state = State()
+    state.apply(Snapshot(active: player.id, players: [player]))
+    let path = try #require(state.music.players.first?.artwork)
+    #expect(state.artwork[path] == Data("artwork".utf8))
+    #expect(!String(decoding: try jsonData(state), as: UTF8.self).contains(player.artwork!))
+    player.artwork = nil
+    player.position = 45
+    state.apply(Snapshot(active: player.id, players: [player]))
+    #expect(state.music.players.first?.artwork == path)
+    #expect(state.artwork[path] == Data("artwork".utf8))
+    player.title = "Different track"
+    state.apply(Snapshot(active: player.id, players: [player]))
+    #expect(state.music.players.first?.artwork == nil)
+    #expect(state.artwork.isEmpty)
+    state.apply(Snapshot())
+    #expect(state.artwork.isEmpty)
+}
+
+@Test func stdoutIsUnmodified() async throws {
+    final class Capture: ResponseBodyWriter {
+        var bytes = Data()
+        func write(_ buffer: ByteBuffer) async throws { bytes.append(contentsOf: buffer.readableBytesView) }
+        func finish(_ trailingHeaders: HTTPFields?) async throws {}
+    }
+    let capture = Capture()
+    let data = Data("first\n第二行 %20 +\n".utf8)
+    let reply = ScriptRunner.result(stdout: data, exitCode: 0)
+    #expect(reply.status.code == 200)
+    #expect(reply.body.contentLength == data.count)
+    try await reply.body.write(capture)
+    #expect(capture.bytes == data)
+    #expect(ScriptRunner.result(stdout: data, exitCode: 1).status.code == 500)
+    #expect(ScriptRunner.result(stdout: data, exitCode: 100).status.code == 400)
+}
+
+@Test func playerScope() throws {
+    let music = Player(id: "com.apple.Music", title: "Song", playing: true)
+    let edge = Player(id: "com.microsoft.edgemac", title: "Video", playing: false)
+    let podcasts = Player(id: "com.apple.podcasts", title: "Episode", playing: false)
+    var state = State()
+    state.apply(Snapshot(active: music.id, players: [music, podcasts, edge]))
+    #expect(state.canControl(podcasts.id))
+    #expect(!state.canControl(edge.id))
+    #expect(state.canControl(nil))
+    state.apply(Snapshot(active: edge.id, players: [edge]))
+    #expect(state.canControl(edge.id))
+    #expect(!state.canControl(podcasts.id))
+    let data = try JSONEncoder().encode(RemoteCommand("pause", player: edge.id))
+    #expect(try JSONDecoder().decode(RemoteCommand.self, from: data).player == edge.id)
+}
+
+@Test func missingMusicResultDoesNotHideOtherErrors() throws {
+    let reply = NSAppleEventDescriptor(
+        eventClass: 0, eventID: 0, targetDescriptor: nil, returnID: -1, transactionID: 0)
+    let errorKey: UInt32 = 0x6572_726e  // errn
+    reply.setParam(NSAppleEventDescriptor(int32: -1728), forKeyword: errorKey)
+    #expect(try Music.responseValue(reply, allowMissing: true).stringValue == nil)
+    #expect(throws: HTTPError.self) { try Music.responseValue(reply, allowMissing: false) }
+    reply.setParam(NSAppleEventDescriptor(int32: -1743), forKeyword: errorKey)
+    #expect(throws: HTTPError.self) { try Music.responseValue(reply, allowMissing: true) }
+}
+
+@Test func playlistShuffleRequiresTarget() async throws {
+    let music = Music()
+    let request = try JSONDecoder().decode(Payload.self, from: Data(#"{"shuffle":true}"#.utf8))
+    await #expect(throws: HTTPError.self) { try await music.control("play", request) }
+}
+
+@Test func libraryPaginationPreservesIndices() throws {
+    let matches = NSAppleEventDescriptor.list()
+    for index in 1...43 {
+        matches.insert(NSAppleEventDescriptor(int32: Int32(index)), at: index)
+    }
+    let results = LibraryResults(matches: matches, term: "artist")
+    func metadata(_ row: NSAppleEventDescriptor) -> (String, String)? {
+        let n = row.int32Value
+        return [1, 22].contains(n) ? nil : ("Track \(n)", "Artist")
+    }
+    let first = results.page(start: 1, read: metadata)
+    #expect(first.items.count == 20)
+    #expect(first.items.first?.title == "Track 2")
+    let next = try #require(first.next.flatMap(results.index))
+    #expect(next == 22)
+    let second = results.page(start: next, read: metadata)
+    #expect(second.items.count == 20)
+    let last = results.page(start: try #require(second.next.flatMap(results.index)), read: metadata)
+    #expect(last.next == nil)
+    #expect(last.items.map(\.title) == ["Track 43"])
+    #expect(Set((first.items + second.items + last.items).map(\.id)).count == 41)
+    #expect(results.index(for: results.id + ".0") == nil)
+    #expect(results.index(for: results.id + ".44") == nil)
+    #expect(results.index(for: "unknown.5") == nil)
+}
+
+@Test func podcastEpisodesAreScopedToTheirShow() throws {
+    let data = Data(
+        """
+        {"results":[
+          {"wrapperType":"track","collectionId":123,"trackId":123,"trackName":"Show"},
+          {"wrapperType":"podcastEpisode","collectionId":123,"trackId":456,"trackName":"Episode","trackTimeMillis":87500},
+          {"wrapperType":"podcastEpisode","collectionId":789,"trackId":999,"trackName":"Other"},
+          {"wrapperType":"podcastEpisode","collectionId":123,"trackName":"Missing ID"}
+        ]}
+        """.utf8)
+    let page = try JSONDecoder().decode(Podcasts.ResultPage.self, from: data)
+    let items = page.episodes(for: 123)
+    #expect(items.map(\.id) == ["456"])
+    #expect(items.first?.duration == 87)
+    #expect(page.episodes(for: 555).isEmpty)
+}
+
+@Test func podcastLinks() throws {
+    #expect(
+        try Podcasts.link("123", episodeId: nil).absoluteString
+            == "podcasts://podcasts.apple.com/podcast/id123")
+    #expect(
+        try Podcasts.link("123", episodeId: "456").absoluteString
+            == "podcasts://podcasts.apple.com/podcast/id123?i=456")
+    for invalid in ["", "0", "-1", "123?i=1", "apple.com"] {
+        #expect(throws: (any Error).self) { try Podcasts.link(invalid, episodeId: nil) }
+        #expect(throws: (any Error).self) { try Podcasts.link("123", episodeId: invalid) }
+    }
+}
+
+@Test func podcastPlayTarget() throws {
+    #expect(try Podcasts.playTarget("play", Payload()) == nil)
+    #expect(try Podcasts.playTarget("play", Payload(episodeId: "1000806923429")) == 1_000_806_923_429)
+    #expect(throws: (any Error).self) { try Podcasts.playTarget("play", Payload(episodeId: "bad")) }
+    #expect(throws: (any Error).self) { try Podcasts.playTarget("play", Payload(id: "123")) }
+    #expect(throws: (any Error).self) { try Podcasts.playTarget("pause", Payload(episodeId: "456")) }
+}

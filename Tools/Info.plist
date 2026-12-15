@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.mac-api.server</string>
+    <key>CFBundleName</key><string>mac-api</string>
+    <key>NSAppleEventsUsageDescription</key><string>允许 mac-api 在后台读取和控制“音乐”的播放与资料库。</string>
+</dict>
+</plist>

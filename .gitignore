@@ -1,0 +1,8 @@
+.build/
+.swiftpm/
+.cache/
+dist/
+node_modules/
+.DS_Store
+*.local.json
+.secrets/
