@@ -27,7 +27,9 @@ struct Assets: Decodable, Sendable {
             case "css": "text/css"
             case "html": "text/html; charset=utf-8"
             case "js": "text/javascript"
+            case "png": "image/png"
             case "svg": "image/svg+xml"
+            case "webmanifest": "application/manifest+json"
             default: "application/octet-stream"
             }
         return Response(

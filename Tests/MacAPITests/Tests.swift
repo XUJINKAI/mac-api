@@ -5,6 +5,14 @@ import Testing
 
 @testable import MacAPI
 
+@Test func webAppAssetTypes() throws {
+    let manifest = "/assets/manifest.webmanifest"
+    let icon = "/assets/app-icon-192.png"
+    let assets = Assets(web: [manifest: Data(), icon: Data()], dylib: Data(), loader: "")
+    #expect(try assets.serve(manifest).headers[.contentType] == "application/manifest+json")
+    #expect(try assets.serve(icon).headers[.contentType] == "image/png")
+}
+
 private func fixture(_ test: (URL) throws -> Void) throws {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
