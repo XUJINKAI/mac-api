@@ -28,3 +28,20 @@ export async function fetchPage(path: string, cursor?: string) {
   const { data, response } = await fetchJSON(path + suffix)
   return { items: data as Item[], next: response.headers.get('X-Next-Cursor') }
 }
+
+type WebhookField = { label: string; required?: boolean }
+export type Webhook = {
+  path: string
+  parameters: string[]
+  form?: { title?: string; body?: WebhookField; query?: Record<string, WebhookField> }
+}
+
+export async function runWebhook(path: string, body: string, query: URLSearchParams) {
+  const url = new URL(path, location.origin)
+  url.search = query.toString()
+  const response = await fetch(url, {
+    method: 'POST', mode: 'same-origin', redirect: 'error',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body
+  })
+  return { ok: response.ok, status: response.status, output: await response.text() }
+}

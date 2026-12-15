@@ -30,13 +30,34 @@ main {
   padding:max(var(--top),env(safe-area-inset-top)) max(var(--side),env(safe-area-inset-right))
     max(var(--bottom),env(safe-area-inset-bottom)) max(var(--side),env(safe-area-inset-left))
 }
-header,.connection,.levels,.transport,.times,.device,form {display:flex;align-items:center}
+header,.levels,.transport,.times,.device,form {display:flex;align-items:center}
 header {gap:11px;margin-bottom:20px;padding:0 4px}
 h1 {font-size:21px;letter-spacing:-.5px}
 .logo {display:grid;place-items:center;background:linear-gradient(145deg,#578aff,#5651d9);color:white;width:34px;height:34px;border-radius:10px;box-shadow:inset 0 1px #ffffff73,0 3px 8px #4b49cb25}
-.connection {margin-left:auto;gap:7px;font-size:13px;color:var(--muted)}
-.connection i {width:8px;height:8px;border-radius:100%;background:orange}
-.connected i {background:#28bd65;box-shadow:0 0 0 3px #28bd651b}
+.panel-switch {margin-left:auto;display:flex;position:relative;padding:3px;background:var(--inset);border-radius:13px}
+.panel-switch::before {
+  content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);border-radius:10px;
+  background:var(--selected);box-shadow:0 1px 5px #18224a24
+}
+.panel-switch.scripts::before {transform:translateX(100%)}
+.panel-switch button {position:relative;width:74px;height:34px;color:var(--muted);font-size:14px;gap:5px;border-radius:10px}
+.panel-switch button[aria-pressed=true] {color:var(--tint);font-weight:600}
+@media(max-width:380px) {
+  .panel-switch button {width:60px;gap:3px;font-size:13px}
+  header {gap:7px}
+  h1 {font-size:18px}
+}
+.deck {position:relative}
+@media(prefers-reduced-motion:no-preference) {
+  .panel-switch::before {transition:transform .3s cubic-bezier(.22,.8,.24,1)}
+  .flip-enter-active,.flip-leave-active {
+    transform:perspective(1500px) rotateY(0);backface-visibility:hidden;
+    transition:transform .48s cubic-bezier(.45,0,.25,1);pointer-events:none
+  }
+  .flip-leave-active {position:absolute;inset:0 0 auto}
+  .player.flip-enter-from,.player.flip-leave-to {transform:perspective(1500px) rotateY(-180deg)}
+  .hooks.flip-enter-from,.hooks.flip-leave-to {transform:perspective(1500px) rotateY(180deg)}
+}
 
 .panel {min-width:0;border:1px solid var(--edge);border-radius:26px;background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(28px) saturate(140%)}
 .player {padding:21px 26px 16px}

@@ -1,5 +1,9 @@
 {
   "timeout": 5,
   "concurrency": 2,
-  "parameters": ["msg"]
+  "parameters": ["msg"],
+  "form": {
+    "title": "回显文本",
+    "body": { "label": "消息", "required": true }
+  }
 }

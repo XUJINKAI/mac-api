@@ -132,7 +132,20 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 
 主配置里用 `webhook.enabled` 开关、`prefix` 前缀和 `directory` 目录控制脚本入口。默认关闭。启用后缺省前缀为 `/c`，缺省目录为配置文件旁的 `scripts`。不能占用首段 `api`、`assets`、`events`、`health`。前缀及路径段以字母或数字开头，后续只允许 ASCII 字母、数字、下划线和连字符。
 
-每次收到 `POST /c/notify/echo` 时，服务在脚本根目录下查找 `notify/echo` 对应的可执行文件，再读同目录的 `echo.json`。不扫描全目录，不监听文件系统，不解析脚本注释。支持后缀 `.sh`、`.bash`、`.zsh`、`.py`、`.rb`、`.js`、`.pl`。脚本必须有可执行权限和有效的解释器声明。忽略符号链接。脚本路径相对根目录最多 12 段，每段最多 101 个字符。不存在返回 404，多个可执行文件同名返回 409。
+`GET /api/webhooks` 按需扫描配置的脚本目录，按调用路径排序，跳过禁用、重名、不可执行或配置无效的脚本。结果只包含开关状态、调用路径、可用查询参数名和可选表单，不包含本地目录、脚本源码或环境变量。未启用时返回 `{"enabled":false,"scripts":[]}`。示例配置的响应如下。
+
+```json
+{
+  "enabled": true,
+  "scripts": [{
+    "path": "/c/notify/echo",
+    "parameters": ["msg"],
+    "form": { "title": "回显文本", "body": { "label": "消息", "required": true } }
+  }]
+}
+```
+
+每次收到 `POST /c/notify/echo` 时，服务单独查找 `notify/echo` 对应的可执行文件，再读同目录的 `echo.json`，不依赖扫描结果。支持后缀 `.sh`、`.bash`、`.zsh`、`.py`、`.rb`、`.js`、`.pl`。脚本必须有可执行权限和有效的解释器声明。忽略符号链接。脚本路径相对根目录最多 12 段，每段最多 101 个字符。不存在返回 404，多个可执行文件同名返回 409。
 
 以下为可选的 `echo.json` 默认值。文件名去掉脚本扩展名再加 `.json`。不使用 `echo.sh.json` 或全局覆盖表。
 
@@ -149,6 +162,25 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 - 超时范围 1–600 秒，并发范围 1–16。所有脚本总并发上限为 16。超限立即返回 429，不排队、不自动重试。
 - `parameters` 列出允许的查询参数，空数组表示不接受参数。名称以小写英文字母开头，后续可用小写字母、数字及下划线，最多 64 个字符。保留 `hook_` 开头和 `_proxy` 结尾的名字。
 - 配置最多 64 KiB。JSON 语法、字段类型或数值范围错误时不执行脚本，返回 500。
+
+### 脚本表单
+
+在脚本同名 JSON 中添加可选的 `form`。例如下面的脚本从正文接收内容，从查询参数 `topic` 接收可选的主题。
+
+```json
+{
+  "parameters": ["topic"],
+  "form": {
+    "title": "记录笔记",
+    "body": { "label": "内容", "required": true },
+    "query": { "topic": { "label": "主题" } }
+  }
+}
+```
+
+- 省略 `form` 时，网页显示正文和所有可用查询参数。提供 `form` 后，只显示其中声明的字段。`"form": {}` 用于无参数脚本。`title` 缺省时使用脚本名。
+- `body` 使用多行输入框。`query` 的键必须在允许的查询参数中，空值不会发送。每个字段用 `label` 指定名称，`required` 默认为 `false`。
+- 必填检查仅在网页执行，脚本仍应校验输入。表单可被访问服务的客户端读取，请勿在其中填写密钥。
 
 ### 输入与输出
 

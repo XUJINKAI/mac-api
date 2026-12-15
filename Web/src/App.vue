@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, onUnmounted, watch, nextTick } from 'vue'
+import { computed, reactive, ref, onUnmounted, watch, watchEffect, nextTick } from 'vue'
 import { TabsRoot, TabsList, TabsTrigger, TabsContent } from 'reka-ui'
 import { AudioLines, Music2, Podcast, Volume2, VolumeX, Play, Shuffle,
-  Repeat, Repeat1, ChevronRight, ChevronDown, MonitorPlay, Headphones, X } from '@lucide/vue'
+  Repeat, Repeat1, ChevronRight, ChevronDown, MonitorPlay, Headphones, SquareTerminal, X } from '@lucide/vue'
+import WebhookPanel from './WebhookPanel.vue'
 import Slider from './Slider.vue'
 import SearchBar from './SearchBar.vue'
 import PodcastEpisodes from './PodcastEpisodes.vue'
@@ -10,13 +11,12 @@ import TransportButtons from './TransportButtons.vue'
 import PlaybackHint from './PlaybackHint.vue'
 import Cover from './Cover.vue'
 import { request, fetchPage, type State, type MusicModes, type Item } from './api'
+import { MUSIC, PODCASTS, usePanelRouter } from './router'
 
-const MUSIC = 'com.apple.Music'
-const PODCASTS = 'com.apple.podcasts'
+const { scriptsOpen, selection, expanded, navigate } = usePanelRouter()
 const state = reactive<State>({ monitor: false, music: { players: [], sampledAt: 0 } })
 const connected = ref(false)
 const elapsed = ref(0)
-const selection = ref<string>()
 const modes = ref<MusicModes>()
 const error = ref('')
 const pending = new Set<string>()
@@ -44,6 +44,12 @@ let closing = false
 const searching = ref<'search' | 'playlists'>()
 const list = ref<HTMLElement>()
 const players = computed(() => state.music.players)
+// A disconnected monitor has no authoritative list of dynamic players yet.
+watchEffect(() => {
+  const id = selection.value
+  if (scriptsOpen.value || !connected.value || !state.monitor || !id || id === MUSIC || id === PODCASTS) return
+  if (!players.value.some(p => p.id === id)) navigate({}, true)
+})
 const tabs = computed(() => {
   const items = [
     { id: MUSIC, label: '音乐', icon: Music2, color: 'pink' },
@@ -116,7 +122,6 @@ source.addEventListener('state', event => {
     else state.music.players[index] = player
   })
   state.music.players.length = snapshot.music.players.length
-  if (selection.value && !tabs.value.some(t => t.id === selection.value)) selection.value = undefined
   connected.value = true
 })
 source.onerror = () => { connected.value = false }
@@ -159,9 +164,9 @@ const shuffleTitle = computed(() => modes.value
 const getModes = () => request<MusicModes>('music/applemusic/modes')
 
 // Changes made in Music do not necessarily change the current track or its SSE metadata.
-watch([isMusic, connected, visible, () => changing.size, () => !!active.value], (_, __, cleanup) => {
+watch([isMusic, connected, visible, scriptsOpen, () => changing.size, () => !!active.value], (_, __, cleanup) => {
   if (!isMusic.value || !connected.value) modes.value = undefined
-  if (!isMusic.value || !connected.value || !visible.value || changing.size) return
+  if (scriptsOpen.value || !isMusic.value || !connected.value || !visible.value || changing.size) return
   let cancelled = false
   let timeout: number | undefined
   cleanup(() => { cancelled = true; clearTimeout(timeout) })
@@ -186,7 +191,10 @@ async function changeMode(action: 'repeat' | 'shuffle') {
   } catch(e) { report(e) }
   finally { changing.delete(action) }
 }
-function choose(value: string | number) { selection.value = String(value) }
+function choose(value: string | number) { navigate({ player: String(value) }) }
+function pinSearchTab() {
+  if (!closing && !scriptsOpen.value && !selection.value) navigate({ player: tab.value }, true)
+}
 async function playPlaylist(id: string, shuffle: boolean) {
   if (changing.has('shuffle')) return
   changing.add('shuffle')
@@ -241,18 +249,19 @@ async function closeResults() {
   searching.value = undefined
 }
 const playlistsOpen = computed(() => searching.value === 'playlists' || (!searching.value && !!hits.value?.playlists))
+watch(scriptsOpen, open => { if (open) closeResults() })
 watch(tab, async () => {
   closeResults()
   term.value = ''
   await nextTick()
-  list.value?.querySelector('[aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+  if (!scriptsOpen.value) list.value?.querySelector('[aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
 })
 async function search(playlists = false) {
   if (closing) return
   const kind = playlists ? 'playlists' : 'search'
   const query = term.value.trim()
   if (!playlists && !query) return
-  selection.value = tab.value
+  pinSearchTab()
   const token = ++revision
   error.value = ''
   searching.value = kind
@@ -300,9 +309,14 @@ function resultsScrolled(event: Event) {
     <header>
       <div class="logo"><AudioLines :size="21" /></div>
       <h1>Mac 遥控器</h1>
-      <span class="connection" :class="{ connected }"><i/>{{ connected ? '已连接' : '正在连接' }}</span>
+      <div class="panel-switch" role="group" aria-label="切换面板" :class="{ scripts: scriptsOpen }">
+        <button :aria-pressed="!scriptsOpen" @click="navigate({ player: selection })"><Music2 :size="16"/>播放</button>
+        <button :aria-pressed="scriptsOpen" @click="navigate({ script: expanded })"><SquareTerminal :size="16"/>脚本</button>
+      </div>
     </header>
-    <section class="panel player">
+    <div class="deck">
+    <Transition name="flip">
+    <section v-show="!scriptsOpen" class="panel player" :inert="scriptsOpen" aria-label="播放控制">
       <TabsRoot class="player-content" :model-value="tab" @update:model-value="choose">
         <div ref="list">
           <TabsList aria-label="播放器">
@@ -366,10 +380,16 @@ function resultsScrolled(event: Event) {
         </div>
       </section>
       <div v-if="isMusic || isPodcast" ref="launcher" class="launcher">
-        <SearchBar v-model="term" :music="isMusic" @focusin="selection = tab"
+        <SearchBar v-model="term" :music="isMusic" @focusin="pinSearchTab"
           @search="search()" @playlists="search(true)"/>
       </div>
     </section>
+    </Transition>
+    <Transition name="flip">
+      <WebhookPanel v-show="scriptsOpen" :active="scriptsOpen" :inert="!scriptsOpen" :expanded="expanded"
+        @select="navigate({ script: $event })" @missing="navigate({ script: '' }, true)" />
+    </Transition>
+    </div>
     <dialog id="library" ref="library" :aria-label="isMusic ? '音乐资料库' : '播客搜索'" @cancel.prevent="show ? backToShows() : closeResults()">
       <div class="library-content">
         <div ref="toolbar" class="library-toolbar">

@@ -72,6 +72,74 @@ private func executable(_ file: URL) throws {
     }
 }
 
+@Test func scriptCatalogFollowsLookupRules() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/custom/hooks")
+        let fm = FileManager.default
+        func file(_ path: String) -> URL { root.appendingPathComponent(path) }
+        for folder in ["tasks", ".hidden", "bad.name"] {
+            try fm.createDirectory(at: file(folder), withIntermediateDirectories: true)
+            try executable(file(folder + "/nested.py"))
+        }
+        for path in ["hello.sh", "off.sh", "bad.sh", "duplicate.sh", "duplicate.pl", "test.txt", "bad name.js"] {
+            try executable(file(path))
+        }
+        try Data().write(to: file("not-executable.sh"))
+        try Data(#"{"enabled":false}"#.utf8).write(to: file("off.json"))
+        try Data("{".utf8).write(to: file("bad.json"))
+        try Data(#"{"parameters":["text","a","text","hook_path","http_proxy","PATH"]}"#.utf8)
+            .write(to: file("tasks/nested.json"))
+        try fm.createSymbolicLink(at: file("alias"), withDestinationURL: file("tasks"))
+        try fm.createSymbolicLink(at: file("link.sh"), withDestinationURL: file("hello.sh"))
+        let entries = try mount.list()
+        #expect(entries.map(\.path) == ["/custom/hooks/hello", "/custom/hooks/tasks/nested"])
+        #expect(entries.map(\.parameters) == [["msg"], ["text", "a"]])
+        let encoded = String(decoding: try jsonData(entries), as: UTF8.self)
+        #expect(!encoded.contains(root.path))
+        try fm.removeItem(at: file("duplicate.pl"))
+        try fm.removeItem(at: file("hello.sh"))
+        try Data(#"{"parameters":[]}"#.utf8).write(to: file("duplicate.json"))
+        let updated = try mount.list()
+        #expect(updated.map(\.path) == ["/custom/hooks/duplicate", "/custom/hooks/tasks/nested"])
+        #expect(updated.first?.parameters == [])
+    }
+}
+
+@Test func scriptFormOnlyDescribesAllowedInputs() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/c")
+        try executable(root.appendingPathComponent("test.sh"))
+        let config = root.appendingPathComponent("test.json")
+        let example = """
+            {"parameters":["msg","style"],"form":{"title":"示例","body":{"label":"消息","required":true},
+            "query":{"style":{"label":"样式"}}}}
+            """
+        try Data(example.utf8).write(to: config)
+        let entry = try #require(mount.list().first)
+        #expect(entry.form?.title == "示例")
+        #expect(entry.form?.body?.required == true)
+        #expect(entry.form?.query?["style"]?.label == "样式")
+        #expect(try mount.lookup(entry.path).environment("msg=hello")["msg"] == "hello")
+        try Data(#"{"form":{"query":{"other":{"label":"额外字段"}}}}"#.utf8).write(to: config)
+        #expect(try mount.list().isEmpty)
+        try Data(#"{"form":{}}"#.utf8).write(to: config)
+        let empty = try #require(mount.list().first?.form)
+        #expect(empty.body == nil && empty.query == nil)
+    }
+}
+
+@Test func scriptCatalogDepthLimit() throws {
+    try fixture { root in
+        let mount = try ScriptMount(directory: root, prefix: "/hooks")
+        let path = Array(repeating: "level", count: 11).joined(separator: "/")
+        let folder = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("extra"), withIntermediateDirectories: true)
+        try executable(folder.appendingPathComponent("last.sh"))
+        try executable(folder.appendingPathComponent("extra/too-deep.sh"))
+        #expect(try mount.list().map(\.path) == ["/hooks/" + path + "/last"])
+    }
+}
+
 @Test func switches() throws {
     try fixture { root in
         for config in ["{}", #"{"webhook":{"enabled":false}}"#] {

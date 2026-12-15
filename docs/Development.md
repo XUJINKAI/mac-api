@@ -17,6 +17,7 @@
 ```sh
 swift test
 npm ci --prefix Web --ignore-scripts
+node --test Web/tests/*.test.mjs
 npm run build --prefix Web
 ```
 

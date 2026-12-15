@@ -36,11 +36,42 @@ func query(_ raw: String?) throws -> [String: String] {
     return values
 }
 
+struct ScriptForm: Codable, Sendable {
+    struct Field: Codable, Sendable {
+        let label: String
+        let required: Bool?
+    }
+
+    let title: String?
+    let body: Field?
+    let query: [String: Field]?
+}
+
 struct ScriptOptions: Decodable, Sendable {
     var enabled: Bool?
     var timeout: Int?
     var concurrency: Int?
     var parameters: [String]?
+    var form: ScriptForm?
+
+    var allowedParameters: [String] {
+        var seen = Set<String>()
+        return (parameters ?? ["msg"]).filter {
+            $0.wholeMatch(of: /[a-z][a-z0-9_]{0,63}/) != nil &&
+                !$0.hasPrefix("hook_") && !$0.hasSuffix("_proxy") && seen.insert($0).inserted
+        }
+    }
+}
+
+struct ScriptCatalog: Encodable, Sendable {
+    struct Entry: Encodable, Sendable {
+        let path: String
+        let parameters: [String]
+        let form: ScriptForm?
+    }
+
+    let enabled: Bool
+    let scripts: [Entry]
 }
 
 struct Script: Sendable {
@@ -50,16 +81,14 @@ struct Script: Sendable {
 
     func environment(_ raw: String?) throws -> [String: String] {
         let values = try query(raw)
-        let allowed = Set(options.parameters ?? ["msg"])
+        let allowed = Set(options.allowedParameters)
         var env = [
             "PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin",
             "LANG": "en_US.UTF-8", "HOME": NSHomeDirectory(),
             "hook_method": "POST", "hook_path": path,
         ]
         for (key, value) in values {
-            guard allowed.contains(key), key.wholeMatch(of: /[a-z][a-z0-9_]{0,63}/) != nil,
-                !key.hasPrefix("hook_"), !key.hasSuffix("_proxy")
-            else {
+            guard allowed.contains(key) else {
                 throw HTTPError(.badRequest, message: "Unsupported query parameter")
             }
             env[key] = value
@@ -83,12 +112,45 @@ struct ScriptMount: Sendable {
         self.directory = directory.resolvingSymlinksInPath()
     }
 
-    // Resolve only this route, on every call. Never cache the executable or its sidecar.
+    private static let maxDepth = 12
+
+    private static func validSegment(_ name: String) -> Bool {
+        name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,100}/) != nil
+    }
+
+    // Only the catalog request walks the tree. POST still resolves a single route afresh.
+    func list() throws -> [ScriptCatalog.Entry] {
+        var candidates = Set<String>()
+        func scan(_ folder: URL, _ path: String, depth: Int) throws {
+            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
+            let files = try FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+            for file in files {
+                guard let flags = try? file.resourceValues(forKeys: keys), flags.isSymbolicLink == false
+                else { continue }
+                if flags.isDirectory == true {
+                    let name = file.lastPathComponent
+                    if depth < Self.maxDepth && Self.validSegment(name) {
+                        try? scan(file, path + "/" + name, depth: depth + 1)
+                    }
+                } else if flags.isRegularFile == true, Self.extensions.contains(file.pathExtension) {
+                    let name = file.deletingPathExtension().lastPathComponent
+                    if Self.validSegment(name) { candidates.insert(path + "/" + name) }
+                }
+            }
+        }
+        try scan(directory, prefix, depth: 1)
+        return candidates.sorted().compactMap { path in
+            guard let script = try? lookup(path) else { return nil }
+            let options = script.options
+            return ScriptCatalog.Entry(path: path, parameters: options.allowedParameters, form: options.form)
+        }
+    }
+
     func lookup(_ path: String) throws -> Script {
         guard path.hasPrefix(prefix + "/") else { throw HTTPError(.notFound) }
         let parts = path.dropFirst(prefix.count + 1).split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count <= 12,
-            parts.allSatisfy({ $0.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,100}/) != nil })
+        guard parts.count <= Self.maxDepth, parts.allSatisfy({ Self.validSegment(String($0)) })
         else { throw HTTPError(.notFound) }
         let fm = FileManager.default
         var base = directory
@@ -117,6 +179,9 @@ struct ScriptMount: Sendable {
                 let config = try? JSONDecoder().decode(ScriptOptions.self, from: data),
                 (1...600).contains(config.timeout ?? 30), (1...16).contains(config.concurrency ?? 2)
             else { throw HTTPError(.internalServerError, message: "Invalid script configuration") }
+            if let fields = config.form?.query, !Set(fields.keys).isSubset(of: config.allowedParameters) {
+                throw HTTPError(.internalServerError, message: "Unsupported form parameter")
+            }
             options = config
         } else if errno != ENOENT {
             throw HTTPError(.internalServerError)

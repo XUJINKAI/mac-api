@@ -34,6 +34,13 @@ struct Server: Sendable {
         switch path {
         case "/health": return try json(["ok": true])
         case "/events": return media.events()
+        case "/api/webhooks":
+            guard let mount else { return try json(ScriptCatalog(enabled: false, scripts: [])) }
+            let scripts = try await Task.detached(priority: .utility) {
+                do { return try mount.list() }
+                catch { throw HTTPError(.serviceUnavailable, message: "无法读取脚本目录") }
+            }.value
+            return try json(ScriptCatalog(enabled: true, scripts: scripts))
         case "/api/status": return try await json(media.current())
         case "/api/music/status": return try await json(media.current().music)
         case "/api/volume/status": return try await json(media.current().volume)
