@@ -17,7 +17,8 @@ func json(_ value: some Encodable, _ status: HTTPResponse.Status = .ok) throws -
 struct Server: Sendable {
     let assets: Assets
     let mount: ScriptMount?
-    let media = Media()
+    let dashboard: DashboardStore
+    let media: Media
     let apple = Music()
     let runner = ScriptRunner()
 
@@ -34,6 +35,9 @@ struct Server: Sendable {
         switch path {
         case "/health": return try json(["ok": true])
         case "/events": return media.events()
+        case "/api/dashboard": return try await json(dashboard.read(mount))
+        case "/api/catalog":
+            return try await json(APICatalog(scripts: dashboard.read(mount).scripts))
         case "/api/webhooks":
             guard let mount else { return try json(ScriptCatalog(enabled: false, scripts: [])) }
             let scripts = try await Task.detached(priority: .utility) {
@@ -43,6 +47,8 @@ struct Server: Sendable {
             return try json(ScriptCatalog(enabled: true, scripts: scripts))
         case "/api/status": return try await json(media.current())
         case "/api/music/status": return try await json(media.current().music)
+        case "/api/volume/outputs/all": return try json(AudioOutput.inventory(settings: media.audioOutputs))
+        case "/api/volume/outputs": return try json(AudioOutput.outputs(settings: media.audioOutputs))
         case "/api/volume/status": return try await json(media.current().volume)
         case "/api/music/applemusic/status": return try await json(apple.status())
         case "/api/music/applemusic/modes": return try await json(apple.modes())
@@ -100,6 +106,9 @@ struct Server: Sendable {
         let route = path.components(separatedBy: "/")
         let action = route.last ?? ""
         switch Array(route.dropLast()) {
+        case ["", "api", "volume"] where action == "output":
+            guard let id = payload.id else { throw HTTPError(.badRequest) }
+            return try await json(media.selectOutput(id))
         case ["", "api", "volume"]:
             return try await json(media.changeVolume(action, value: payload.value))
         case ["", "api", "music"]:
@@ -129,6 +138,10 @@ struct MacAPI {
         let base = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let config: Configuration
         let folder: URL
+        if args == ["--list-outputs"] {
+            print(String(decoding: try jsonData(AudioOutput.outputs()), as: UTF8.self))
+            return
+        }
         if args.isEmpty {
             config = Configuration()
             folder = base
@@ -137,12 +150,15 @@ struct MacAPI {
             folder = file.deletingLastPathComponent()
             config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: file))
         } else {
-            print("mac-api [--config path/to/config.json]")
+            print("mac-api [--config path/to/config.json | --list-outputs]")
             return
         }
         let port = config.port ?? 8787
         guard (1...65535).contains(port) else { throw HTTPError(.badRequest, message: "Invalid port") }
-        let server = try Server(assets: Assets.bundled(), mount: config.mount(relativeTo: folder))
+        let server = try Server(
+            assets: Assets.bundled(), mount: config.mount(relativeTo: folder),
+            dashboard: DashboardStore(folder: folder), media: Media(audioOutputs: OutputSettings(
+                overrides: config.audioOutputs ?? [], hidden: config.hiddenAudioOutputs ?? [])))
         let app = Application(
             router: server.routes(),
             configuration: .init(address: .hostname(config.host ?? "0.0.0.0", port: port)))

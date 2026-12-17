@@ -2,7 +2,9 @@
 import { computed, reactive, ref, onUnmounted, watch, watchEffect, nextTick } from 'vue'
 import { TabsRoot, TabsList, TabsTrigger, TabsContent } from 'reka-ui'
 import { AudioLines, Music2, Podcast, Volume2, VolumeX, Play, Shuffle,
-  Repeat, Repeat1, ChevronRight, ChevronDown, MonitorPlay, Headphones, SquareTerminal, X } from '@lucide/vue'
+  Repeat, Repeat1, ChevronRight, ChevronDown, MonitorPlay, CircleQuestionMark, Search, RefreshCw, X } from '@lucide/vue'
+import OutputPicker from './OutputPicker.vue'
+import Dashboard from './Dashboard.vue'
 import WebhookPanel from './WebhookPanel.vue'
 import Slider from './Slider.vue'
 import SearchBar from './SearchBar.vue'
@@ -22,6 +24,19 @@ const modes = ref<MusicModes>()
 const error = ref('')
 const pending = new Set<string>()
 const changing = reactive(new Set<'shuffle' | 'repeat'>())
+const apiPanel = ref<InstanceType<typeof WebhookPanel>>()
+const apiSearch = ref<HTMLInputElement>()
+const apiQuery = ref('')
+const searchingAPI = ref(false)
+async function toggleSearch() {
+  searchingAPI.value = !searchingAPI.value
+  if (!searchingAPI.value) apiQuery.value = ''
+  await nextTick()
+  apiSearch.value?.focus()
+}
+watch(scriptsOpen, open => {
+  if (!open) { searchingAPI.value = false; apiQuery.value = '' }
+})
 const term = ref('')
 const show = ref<Item>()
 let showButton: HTMLButtonElement | undefined
@@ -44,6 +59,7 @@ const toolbar = ref<HTMLElement>()
 let closing = false
 const searching = ref<'search' | 'playlists'>()
 const list = ref<HTMLElement>()
+const playerPanel = ref<HTMLElement>()
 const players = computed(() => state.music.players)
 // A disconnected monitor has no authoritative list of dynamic players yet.
 watchEffect(() => {
@@ -80,16 +96,17 @@ const disabled = computed(() => !connected.value || readOnly.value || (!isMusic.
 const volume = computed(() => state.volume)
 const targetVolume = ref<number>()
 const displayedVolume = computed(() => targetVolume.value ?? volume.value?.value)
-let settingVolume = false
-watch([connected, () => volume.value?.device, () => volume.value?.canSet], () => {
+const settingVolume = ref(false)
+const switching = ref(false)
+watch([connected, () => volume.value?.outputID, () => volume.value?.canSet], () => {
   targetVolume.value = undefined
 }, { flush: 'sync' })
 
 // Keep one write in flight, coalescing intermediate positions on slow links.
 async function setVolume(value: number) {
   targetVolume.value = value
-  if (settingVolume) return
-  settingVolume = true
+  if (settingVolume.value || switching.value) return
+  settingVolume.value = true
   try {
     while (targetVolume.value != null) {
       const sent: number = targetVolume.value
@@ -104,11 +121,10 @@ async function setVolume(value: number) {
     }
   } catch (e) { report(e) }
   finally {
-    settingVolume = false
+    settingVolume.value = false
     targetVolume.value = undefined
   }
 }
-const deviceName = computed(() => volume.value?.device || '系统音量')
 const maximum = computed(() => Math.floor(active.value?.duration || 0))
 const seekable = computed(() => maximum.value > 0 && active.value?.position != null)
 const position = computed(() => Math.min(maximum.value, Math.max(0, Math.floor((active.value?.position || 0)
@@ -155,7 +171,11 @@ const stopWatching = watchState(snapshot => {
 }, () => { connected.value = false })
 onUnmounted(() => { stopWatching(); clearInterval(timer); clearTimeout(errorTimer) })
 
+const toastSheet = ref<HTMLDialogElement | null>(null)
 function report(e: unknown) {
+  // A modal dialog sits above document-level toasts.
+  toastSheet.value = document.querySelector<HTMLDialogElement>('.dashboard dialog[open]')
+  toastSheet.value?.addEventListener('close', () => { toastSheet.value = null }, { once: true })
   error.value = e instanceof Error && e.name === 'TimeoutError' ? '请求超时，未能确认结果'
     : e instanceof TypeError ? '连接中断，未能确认结果'
     : e instanceof Error && e.message ? e.message : '操作失败，请重试'
@@ -223,6 +243,26 @@ async function changeMode(action: 'repeat' | 'shuffle') {
   finally { changing.delete(action) }
 }
 function choose(value: string | number) { navigate({ player: String(value) }) }
+let swipe: { x: number; y: number; player: string } | undefined
+function startSwipe(event: TouchEvent) {
+  swipe = undefined
+  if (event.touches.length !== 1 || !(event.target instanceof Element)) return
+  if (event.target.closest('.slider, .progress, button, form, input, [role="tablist"]')) return
+  const touch = event.touches[0]
+  swipe = { x: touch.clientX, y: touch.clientY, player: tab.value }
+}
+function endSwipe(event: TouchEvent) {
+  const start = swipe
+  swipe = undefined
+  if (!start || event.touches.length || start.player !== tab.value || scriptsOpen.value) return
+  const touch = event.changedTouches[0]
+  const dx = touch.clientX - start.x
+  const dy = touch.clientY - start.y
+  if (Math.abs(dx) < Math.max(48, Math.abs(dy) * 1.5)) return
+  const index = tabs.value.findIndex(item => item.id === start.player)
+  const next = tabs.value[index + (dx < 0 ? 1 : -1)]
+  if (index >= 0 && next) choose(next.id)
+}
 function pinSearchTab() {
   if (!closing && !scriptsOpen.value && !selection.value) navigate({ player: tab.value }, true)
 }
@@ -281,11 +321,27 @@ async function closeResults() {
 }
 const playlistsOpen = computed(() => searching.value === 'playlists' || (!searching.value && !!hits.value?.playlists))
 watch(scriptsOpen, open => { if (open) closeResults() })
-watch(tab, async () => {
+watch(tab, async (current, previous) => {
+  const panel = playerPanel.value
+  const from = tabs.value.findIndex(item => item.id === previous)
+  const to = tabs.value.findIndex(item => item.id === current)
+  const animate = panel && from >= 0 && to >= 0 && !scriptsOpen.value && !document.hidden
+    && matchMedia('(prefers-reduced-motion: no-preference)').matches
+  const oldHeight = animate ? panel.querySelector<HTMLElement>('.now')?.getBoundingClientRect().height : 0
   closeResults()
   term.value = ''
   await nextTick()
-  if (!scriptsOpen.value) list.value?.querySelector('[aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+  if (scriptsOpen.value || tab.value !== current) return
+  list.value?.querySelector('[aria-selected=true]')?.scrollIntoView({inline:'nearest',block:'nearest'})
+  const content = panel?.querySelector<HTMLElement>('.now')
+  if (!oldHeight || !content) return
+  // Only the incoming keyed panel moves. Rapid switches discard its animation with the old DOM.
+  const height = content.getBoundingClientRect().height
+  const offset = Math.sign(to - from) * Math.min(42, content.clientWidth * 0.09)
+  content.animate([
+    { opacity: 0.15, transform: `translateX(${offset}px)`, height: oldHeight + 'px' },
+    { opacity: 1, transform: 'translateX(0)', height: height + 'px' },
+  ], { duration: 235, easing: 'cubic-bezier(.22,.8,.28,1)' })
 })
 async function search(playlists = false) {
   if (closing) return
@@ -338,87 +394,100 @@ function resultsScrolled(event: Event) {
 <template>
   <main>
     <header>
-      <div class="logo"><AudioLines :size="21" /></div>
-      <h1>Mac 遥控器</h1>
-      <div class="panel-switch" role="group" aria-label="切换面板" :class="{ scripts: scriptsOpen }">
-        <button :aria-pressed="!scriptsOpen" @click="navigate({ player: selection })"><Music2 :size="16"/>播放</button>
-        <button :aria-pressed="scriptsOpen" @click="navigate({ script: expanded })"><SquareTerminal :size="16"/>脚本</button>
+      <input v-if="scriptsOpen && searchingAPI" ref="apiSearch" v-model="apiQuery" class="filter" type="search"
+        aria-label="搜索 API" placeholder="搜索名称、路径或方法" @keydown.esc.prevent="toggleSearch">
+      <template v-else>
+        <div class="logo"><AudioLines :size="21" /></div>
+        <h1>{{ scriptsOpen ? 'API 手册' : 'Mac 遥控器' }}</h1>
+      </template>
+      <div class="api-actions">
+      <template v-if="scriptsOpen">
+        <button aria-label="搜索 API" :aria-expanded="searchingAPI" @click="toggleSearch"><Search :size="21"/></button>
+        <button aria-label="刷新 API" :disabled="apiPanel?.loading" @click="apiPanel?.refresh()"><RefreshCw :size="19" :class="{refreshing:apiPanel?.loading}"/></button>
+      </template>
+      <button class="api-toggle" type="button" :aria-label="scriptsOpen ? '关闭 API 手册' : '打开 API 手册'"
+        :title="scriptsOpen ? '返回遥控面板' : 'API 手册'"
+        @click="navigate(scriptsOpen ? { player: selection } : { script: expanded })">
+        <X v-if="scriptsOpen" :size="24" aria-hidden="true"/>
+        <CircleQuestionMark v-else :size="25" aria-hidden="true"/>
+      </button>
       </div>
     </header>
     <div class="deck">
     <Transition name="flip">
-    <section v-show="!scriptsOpen" class="panel player" :inert="scriptsOpen" aria-label="播放控制">
-      <TabsRoot class="player-content" :model-value="tab" @update:model-value="choose">
-        <div ref="list">
-          <TabsList aria-label="播放器">
-            <TabsTrigger v-for="item in tabs" :key="item.id" :value="item.id"
-              :aria-label="item.status" @click="choose(item.id)">
-              <span v-if="item.playing" class="bars" aria-hidden="true"><i/><i/><i/><i/></span>
-              <component v-else :is="item.icon" :class="item.color" :size="18" aria-hidden="true"/>
-              <span class="tab-label" :class="{primary:item.primary}">{{ item.label }}</span>
-              <span v-if="item.playing" class="playing-dot" aria-hidden="true" />
-            </TabsTrigger>
-          </TabsList>
-        </div>
-        <TabsContent :key="tab" :value="tab" class="now">
-          <div class="cover">
-            <img v-if="active?.artwork" :src="active.artwork" alt="当前封面">
-            <Cover v-else />
-          </div>
-          <div class="controls" :class="{ 'read-only': readOnly }">
-            <div class="metadata">
-              <h2 :title="active?.title" :class="{ filename: active?.title && /\.\w{2,4}$/.test(active.title) }">{{ active?.title || (active ? '无标题' : '暂无播放') }}</h2>
-              <p v-if="subtitle" class="byline" :title="subtitle">{{ subtitle }}</p>
+      <div v-show="!scriptsOpen" class="remote-face" :inert="scriptsOpen">
+        <section ref="playerPanel" class="panel player" aria-label="播放控制"
+          @touchstart.passive="startSwipe" @touchend.passive="endSwipe" @touchcancel="swipe = undefined">
+          <TabsRoot class="player-content" :model-value="tab" @update:model-value="choose">
+            <div ref="list">
+              <TabsList aria-label="播放器">
+                <TabsTrigger v-for="item in tabs" :key="item.id" :value="item.id"
+                  :aria-label="item.status" @click="choose(item.id)">
+                  <span v-if="item.playing" class="bars" aria-hidden="true"><i/><i/><i/><i/></span>
+                  <component v-else :is="item.icon" :class="item.color" :size="18" aria-hidden="true"/>
+                  <span class="tab-label" :class="{primary:item.primary}">{{ item.label }}</span>
+                  <span v-if="item.playing" class="playing-dot" aria-hidden="true" />
+                </TabsTrigger>
+              </TabsList>
             </div>
-            <PlaybackHint :enabled="connected && readOnly">
-              <div class="progress">
-                <Slider :value="position" :max="maximum || 1" label="播放进度" :disabled="disabled || !seekable"
-                  @commit="transport('seek', {position:$event})" />
-                <div class="times"><span>{{ time(position) }}</span><span>{{ maximum ? '−' + time(maximum-position) : '–:––' }}</span></div>
+            <TabsContent :key="tab" :value="tab" class="now">
+              <div class="cover">
+                <img v-if="active?.artwork" :src="active.artwork" alt="当前封面">
+                <Cover v-else />
               </div>
-            </PlaybackHint>
-            <PlaybackHint :enabled="connected && readOnly">
-              <div class="transport" :class="{five:isMusic}">
-                <button v-if="isMusic" class="mode" :class="{on:modes?.shuffle}" :disabled="disabled"
-                  :aria-busy="changing.has('shuffle')" :aria-pressed="modes?.shuffle" :title="shuffleTitle"
-                  aria-label="随机播放" @click="changeMode('shuffle')"><Shuffle/></button>
-                <TransportButtons :is-podcast="isPodcast" :playing="!!active?.playing" :disabled="disabled"
-                  :can-skip="!!active && (!isPodcast || seekable)" @transport="transport" @skip="skip"/>
-                <button v-if="isMusic" class="mode" :class="{on:modes?.repeatMode && modes.repeatMode !== 'off'}"
-                  :aria-label="repeatTitle" :title="repeatTitle" :aria-pressed="modes && modes.repeatMode !== 'off'"
-                  :aria-busy="changing.has('repeat')" :disabled="disabled" @click="changeMode('repeat')">
-                  <Repeat1 v-if="modes?.repeatMode === 'one'"/><Repeat v-else/>
-                </button>
+              <div class="controls" :class="{ 'read-only': readOnly }">
+                <div class="metadata">
+                  <h2 :title="active?.title" :class="{ filename: active?.title && /\.\w{2,4}$/.test(active.title) }">{{ active?.title || (active ? '无标题' : '暂无播放') }}</h2>
+                  <p v-if="subtitle" class="byline" :title="subtitle">{{ subtitle }}</p>
+                </div>
+                <PlaybackHint :enabled="connected && readOnly">
+                  <div class="progress">
+                    <Slider :value="position" :max="maximum || 1" label="播放进度" :disabled="disabled || !seekable"
+                      @commit="transport('seek', {position:$event})" />
+                    <div class="times"><span>{{ time(position) }}</span><span>{{ maximum ? '−' + time(maximum-position) : '–:––' }}</span></div>
+                  </div>
+                </PlaybackHint>
+                <PlaybackHint :enabled="connected && readOnly">
+                  <div class="transport" :class="{five:isMusic}">
+                    <button v-if="isMusic" class="mode" :class="{on:modes?.shuffle}" :disabled="disabled"
+                      :aria-busy="changing.has('shuffle')" :aria-pressed="modes?.shuffle" :title="shuffleTitle"
+                      aria-label="随机播放" @click="changeMode('shuffle')"><Shuffle/></button>
+                    <TransportButtons :is-podcast="isPodcast" :playing="!!active?.playing" :disabled="disabled"
+                      :can-skip="!!active && (!isPodcast || seekable)" @transport="transport" @skip="skip"/>
+                    <button v-if="isMusic" class="mode" :class="{on:modes?.repeatMode && modes.repeatMode !== 'off'}"
+                      :aria-label="repeatTitle" :title="repeatTitle" :aria-pressed="modes && modes.repeatMode !== 'off'"
+                      :aria-busy="changing.has('repeat')" :disabled="disabled" @click="changeMode('repeat')">
+                      <Repeat1 v-if="modes?.repeatMode === 'one'"/><Repeat v-else/>
+                    </button>
+                  </div>
+                </PlaybackHint>
               </div>
-            </PlaybackHint>
+            </TabsContent>
+          </TabsRoot>
+          <section class="sound">
+            <OutputPicker :volume="volume" :connected="connected" :busy="settingVolume"
+              @failure="report" @switching="switching=$event"/>
+            <div class="levels">
+              <button class="volume-toggle" :disabled="!connected || switching || !volume?.canMute" :aria-label="volume?.muted ? '取消静音' : '静音'"
+                @click="post(volume?.muted ? 'volume/unmute' : 'volume/mute')">
+                <VolumeX v-if="volume?.muted" /><Volume2 v-else />
+              </button>
+              <Slider live :max="100" :value="displayedVolume ?? 0" label="系统音量" :disabled="!connected || switching || !volume?.canSet"
+                @commit="setVolume"/>
+              <b>{{ displayedVolume != null ? displayedVolume + '%' : '—' }}</b>
+            </div>
+          </section>
+          <div v-if="isMusic || isPodcast" ref="launcher" class="launcher">
+            <SearchBar v-model="term" :music="isMusic" @focusin="pinSearchTab"
+              @search="search()" @playlists="search(true)"/>
           </div>
-        </TabsContent>
-      </TabsRoot>
-      <section class="sound">
-        <PlaybackHint :message="deviceName">
-          <button type="button" class="device" :aria-label="'输出设备，' + deviceName">
-            <Headphones :size="18"/><span>{{ deviceName }}</span>
-          </button>
-        </PlaybackHint>
-        <div class="levels">
-          <button class="volume-toggle" :disabled="!connected || !volume?.canMute" :aria-label="volume?.muted ? '取消静音' : '静音'"
-            @click="post(volume?.muted ? 'volume/unmute' : 'volume/mute')">
-            <VolumeX v-if="volume?.muted" /><Volume2 v-else />
-          </button>
-          <Slider live :max="100" :value="displayedVolume ?? 0" label="系统音量" :disabled="!connected || !volume?.canSet"
-            @commit="setVolume"/>
-          <b>{{ displayedVolume != null ? displayedVolume + '%' : '—' }}</b>
-        </div>
-      </section>
-      <div v-if="isMusic || isPodcast" ref="launcher" class="launcher">
-        <SearchBar v-model="term" :music="isMusic" @focusin="pinSearchTab"
-          @search="search()" @playlists="search(true)"/>
+        </section>
+        <Dashboard :active="!scriptsOpen" @failure="report"/>
       </div>
-    </section>
     </Transition>
     <Transition name="flip">
-      <WebhookPanel v-show="scriptsOpen" :active="scriptsOpen" :inert="!scriptsOpen" :expanded="expanded"
-        @failure="report" @select="navigate({ script: $event })" @missing="navigate({ script: '' }, true)" />
+      <WebhookPanel ref="apiPanel" :term="apiQuery" v-show="scriptsOpen" :active="scriptsOpen" :inert="!scriptsOpen" :expanded="expanded"
+        @select="navigate({ script: $event })" @missing="navigate({ script: '' }, true)" />
     </Transition>
     </div>
     <dialog id="library" ref="library" :aria-label="isMusic ? '音乐资料库' : '播客搜索'" @cancel.prevent="show ? backToShows() : closeResults()">
@@ -469,7 +538,7 @@ function resultsScrolled(event: Event) {
         </div>
       </div>
     </dialog>
-    <Teleport to="#library" :disabled="!libraryOpen">
+    <Teleport :to="toastSheet || '#library'" :disabled="!libraryOpen && !toastSheet">
       <button class="toast" role="alert" v-if="error" @click="error = ''">{{ error }} <X :size="16"/></button>
     </Teleport>
   </main>

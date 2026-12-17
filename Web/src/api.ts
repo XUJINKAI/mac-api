@@ -6,7 +6,7 @@ export type MusicModes = { shuffle: boolean; repeatMode: 'all' | 'off' | 'one' }
 export type State = {
   monitor: boolean
   music: { active?: string; players: Player[]; sampledAt: number }
-  volume?: { device: string; muted?: boolean; value?: number; canSet: boolean; canMute: boolean }
+  volume?: { outputID?: string; icon?: string; device: string; muted?: boolean; value?: number; canSet: boolean; canMute: boolean }
 }
 export type Item = { id: string; title: string; artist: string }
 

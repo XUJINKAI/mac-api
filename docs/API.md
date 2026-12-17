@@ -8,6 +8,10 @@
 |---|---|---|
 | GET | `/` | 内置控制面板 |
 | GET | `/health` | `{"ok":true}` 表示 HTTP 服务可以应答 |
+| GET | `/api/dashboard` | [面板配置](Dashboard.md)、已注册脚本和可选的配置警告 |
+| GET | `/api/catalog` | 内置接口描述和全部已注册脚本 |
+| GET | `/api/volume/outputs/all` | 全部在线输出（含隐藏设备）。返回 `id`、显示名 `name`、系统名 `systemName`、可选的 `icon`、`hidden` 和 `current` |
+| GET | `/api/volume/outputs` | 在线且允许选择的音频输出，以及当前输出（即使已隐藏），每项包含 `id`、`name` 和可选的 `icon` |
 | GET | `/api/status` | 完整状态 |
 | GET | `/api/music/status` | 完整状态的 `music` 字段 |
 | GET | `/api/volume/status` | 音量对象，无设备时为 `null` |
@@ -124,6 +128,7 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 
 | 路径 | 正文 |
 |---|---|
+| `/api/volume/output` | `{"id":"设备ID"}`，从 outputs 获取。返回切换后的音量对象，设备离线或不允许时返回 409 |
 | `/api/volume/set` | `{"value":35}`，整数 0 到 100 |
 | `/api/volume/up`、`/api/volume/down` | 空，每次改变 5 个百分点 |
 | `/api/volume/mute`、`/api/volume/unmute` | 空 |

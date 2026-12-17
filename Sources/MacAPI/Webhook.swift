@@ -2,6 +2,8 @@ import Foundation
 import Hummingbird
 
 struct Configuration: Decodable, Sendable {
+    var audioOutputs: [OutputOverride]?
+    var hiddenAudioOutputs: Set<String>?
     var host: String?
     var port: Int?
     var webhook: Webhook?

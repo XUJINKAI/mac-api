@@ -1,7 +1,7 @@
 type Input = { label: string; value: string; required?: boolean }
 
 // Single-quote every argument, including literal quotes inside the user's text.
-function quote(value: string) {
+export function quote(value: string) {
   return "'" + value.replaceAll("'", "'\\''") + "'"
 }
 

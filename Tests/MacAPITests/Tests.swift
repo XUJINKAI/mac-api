@@ -342,3 +342,77 @@ private func executable(_ file: URL) throws {
     #expect(throws: (any Error).self) { try Podcasts.playTarget("play", Payload(id: "123")) }
     #expect(throws: (any Error).self) { try Podcasts.playTarget("pause", Payload(episodeId: "456")) }
 }
+
+@Test func dashboardYAML() throws {
+    let config = try Dashboard.parse("""
+    version: 1
+    panels:
+      - title: Quick
+        children:
+          - {type: button, action: /a}
+          - type: form
+            action: {path: /b, body: $text, query: {arg: "2"}}
+            fields: [{type: text, name: text, label: Message}]
+    """)
+    #expect(config.panels.first?.children.first?.action?.path == "/a")
+    #expect(config.panels.first?.children.last?.action?.query?["arg"] == "2")
+    #expect(throws: (any Error).self) { try Dashboard.parse("version: 2\npanels: []") }
+    #expect(throws: (any Error).self) {
+        try Dashboard.parse("version: 1\npanels: [{title: Bad, children: [{type: composer}]}]")
+    }
+    #expect(Set(APICatalog.builtins.map(\.path)).count == APICatalog.builtins.count)
+}
+
+@Test func dashboardReload() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let mount = try ScriptMount(directory: folder, prefix: "/")
+    let store = DashboardStore(folder: folder)
+    let file = folder.appendingPathComponent("dashboard.yaml")
+    #expect(try await store.read(mount).dashboard == nil)
+    try Data("version: 1\npanels: []".utf8).write(to: file)
+    #expect(try await store.read(mount).dashboard?.version == 1)
+    try Data("bad: [".utf8).write(to: file)
+    let result = try await store.read(mount)
+    #expect(result.warning != nil && result.dashboard?.version == 1)
+}
+
+@Test func connectedOutputsRespectOverridesAndIncludeNewDevices() throws {
+    let a = OutputDevice(id: "a", name: "One")
+    let b = OutputDevice(id: "b", name: "Two")
+    let new = OutputDevice(id: "new", name: "USB")
+    let config = try JSONDecoder().decode(Configuration.self, from: Data("""
+    {"audioOutputs":[{"id":"offline"},{"id":"b","name":"Phone","icon":"smartphone"},
+        {"id":"a","icon":"speaker"}],"hiddenAudioOutputs":["hidden"]}
+    """.utf8))
+    let settings = OutputSettings(overrides: config.audioOutputs ?? [], hidden: config.hiddenAudioOutputs ?? [])
+    #expect(OutputSettings().available([a,b]) == [a,b])
+    #expect(settings.available([a,new,b,b,OutputDevice(id:"hidden",name:"Hidden")], current:b) == [
+        OutputDevice(id:"b",name:"Phone",icon:"smartphone"),
+        OutputDevice(id:"a",name:"One",icon:"speaker"), new])
+}
+
+@Test func hiddenOutputRemainsVisibleUntilSwitchedAway() {
+    let headphones = OutputDevice(id: "jack", name: "Headphones")
+    let alias = OutputDevice(id: "jack", name: "Speakers", icon: "speaker")
+    let other = OutputDevice(id: "usb", name: "USB")
+    let settings = OutputSettings(overrides: [OutputOverride(id:"jack",name:"Speakers",icon:"speaker")], hidden: ["jack"])
+    #expect(settings.available([headphones, other], current: other) == [other])
+    #expect(settings.available([headphones, other], current: headphones) == [other,alias])
+    #expect(settings.available([], current: headphones) == [alias])
+    #expect(settings.available([], current: other) == [other])
+}
+
+@Test func inventoryIncludesHiddenDevicesAndOriginalNames() {
+    let first = OutputDevice(id: "jack", name: "Headphones")
+    let second = OutputDevice(id: "usb", name: "USB")
+    let settings = OutputSettings(overrides: [OutputOverride(id: "jack", name: "Desk", icon: "speaker")],
+                                  hidden: ["jack", "offline"])
+    let all = settings.inventory([first, second], current: second)
+    #expect(all.map(\.id) == ["jack", "usb"])
+    #expect(all.first?.name == "Desk" && all.first?.systemName == "Headphones")
+    #expect(all.first?.hidden == true && all.first?.icon == "speaker")
+    #expect(all.last?.current == true && all.last?.hidden == false)
+    #expect(settings.available([first, second], current: second) == [second])
+}

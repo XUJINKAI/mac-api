@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { Check, Copy } from '@lucide/vue'
+import { Check, Copy, Play } from '@lucide/vue'
 
-const props = defineProps<{ command: string }>()
+import TestResult from './TestResult.vue'
+import type { TestRequest } from './endpoints'
+const props = defineProps<{ command: string; request:TestRequest; disabled?:boolean }>()
+const testing = ref<TestRequest>()
 const panel = ref<HTMLElement>()
 const code = ref<HTMLElement>()
 const feedback = ref('')
@@ -45,13 +48,17 @@ onUnmounted(reset)
   <section ref="panel" class="preview" aria-label="cURL 命令">
     <div class="bar">
       <strong>cURL 命令</strong>
-      <slot />
+      <button class="test" :disabled="disabled || !!testing" @click="testing=request">
+        <Play :size="14" fill="currentColor"/>测试
+      </button>
       <button @click="copy" aria-live="polite">
         <Check v-if="feedback === '已复制'" :size="15"/><Copy v-else :size="15"/>
         {{ feedback || '复制' }}
       </button>
     </div>
     <pre tabindex="0"><code ref="code">{{ command }}</code></pre>
+    <small v-if="request.method==='POST'">测试会实际执行此命令</small>
+    <TestResult v-if="testing" :request="testing" @close="testing=undefined"/>
   </section>
 </template>
 
@@ -64,7 +71,9 @@ onUnmounted(reset)
   content:"";position:absolute;left:12px;top:-8px;border:8px solid transparent;
   border-top:0;border-bottom-color:var(--inset)
 }
-.bar {display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.bar {display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13px}
+.test {margin-left:auto}
+small {display:block;margin-top:7px;color:var(--muted);font-size:12px}
 button {color:var(--tint);font-weight:500;height:40px;padding:0 3px;gap:5px}
 pre {
   margin:0;background:#202339;color:#f0f3ff;border-radius:9px;padding:12px;

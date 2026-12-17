@@ -48,6 +48,22 @@ struct State: Encodable, Sendable {
 }
 
 actor Media {
+    let audioOutputs: OutputSettings
+    init(audioOutputs: OutputSettings) { self.audioOutputs = audioOutputs }
+
+    func selectOutput(_ id: String) async throws -> Volume {
+        try AudioOutput.select(id, settings: audioOutputs)
+        for _ in 0..<20 {
+            if let volume = try? AudioOutput().state(settings: audioOutputs), volume.outputID == id {
+                state.volume = volume
+                publish()
+                return volume
+            }
+            try await Task.sleep(for: .milliseconds(75))
+        }
+        throw HTTPError(.conflict, message: "未能确认输出设备，请重新选择")
+    }
+
     private var state = State()
     private var listeners: [UUID: AsyncStream<ByteBuffer>.Continuation] = [:]
     private var input: FileHandle?
@@ -57,7 +73,7 @@ actor Media {
     func current() -> State { state }
 
     func changeVolume(_ action: String, value: Int?) throws -> Volume {
-        let volume = try AudioOutput().change(action, value: value)
+        let volume = try AudioOutput().change(action, value: value, settings: audioOutputs)
         state.volume = volume
         publish()
         return volume
@@ -114,7 +130,7 @@ actor Media {
 
     func tick() async {
         while !Task.isCancelled {
-            let volume = try? AudioOutput().state()
+            let volume = try? AudioOutput().state(settings: audioOutputs)
             if volume != state.volume {
                 state.volume = volume
                 publish()

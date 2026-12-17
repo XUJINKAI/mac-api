@@ -1,19 +1,41 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, Folder, RefreshCw, SquareTerminal } from '@lucide/vue'
+import { ChevronDown, Folder, Server, AudioLines } from '@lucide/vue'
+import NativeGroup from './NativeGroup.vue'
 import WebhookRow from './WebhookRow.vue'
 import { request, type Webhook } from './api'
+import type { Endpoint } from './endpoints'
+const matches = (text:string) => text.toLowerCase().includes(props.term.trim().toLowerCase())
+type Catalog = {scripts: Webhook[]; endpoints: Endpoint[]}
+const nativeGroups = computed(()=>{
+  const groups = new Map<string,Endpoint[]>()
+  for (const item of catalog.value?.endpoints ?? []) {
+    const section = item.group === '服务与状态' ? '服务 API' : '多媒体控制 API'
+    if (!matches([section,item.group,item.title,item.method,item.path].join(' '))) continue
+    if (!groups.has(item.group)) groups.set(item.group,[])
+    groups.get(item.group)!.push(item)
+  }
+  return [
+    { title: '服务 API', icon: Server, groups: [...groups].filter(([name])=>name==='服务与状态') },
+    { title: '多媒体控制 API', icon: AudioLines, groups: [...groups].filter(([name])=>name!=='服务与状态') }
+  ].filter(section=>section.groups.length)
+})
 
-const props = defineProps<{ active: boolean; expanded: string }>()
-const emit = defineEmits<{ select: [path: string]; missing: []; failure: [error: unknown] }>()
-const catalog = ref<{ enabled: boolean; scripts: Webhook[] }>()
+const props = defineProps<{ active: boolean; expanded: string; term:string }>()
+const emit = defineEmits<{ select: [path: string]; missing: [] }>()
+const catalog = ref<Catalog>()
 const list = ref<HTMLElement>()
 const loading = ref(false)
 const failed = ref(false)
 const collapsed = ref(new Set<string>())
+watch(() => props.term, () => {
+  if (props.term.trim()) collapsed.value.clear()
+})
+const folderTitle = (directory: string) => directory ? 'webhook / ' + directory.replaceAll('/', ' / ') : 'webhook'
 const groups = computed(() => {
   const folders = new Map<string, Webhook[]>()
   for (const script of catalog.value?.scripts ?? []) {
+    if (!matches(folderTitle(script.directory)+' webhook/'+script.directory+' POST '+script.path+' '+(script.form?.title || ''))) continue
     const scripts = folders.get(script.directory)
     if (scripts) scripts.push(script)
     else folders.set(script.directory, [script])
@@ -32,7 +54,7 @@ async function refresh() {
   loading.value = true
   failed.value = false
   try {
-    const data = await request<{ enabled: boolean; scripts: Webhook[] }>('webhooks')
+    const data = await request<Catalog>('catalog')
     catalog.value = data
     if (props.active && props.expanded && !data.scripts.some(s => s.path === props.expanded)) emit('missing')
   } catch {
@@ -53,64 +75,41 @@ watch([() => props.expanded, loading], () => {
     list.value?.querySelector('.expanded')?.scrollIntoView({ block: 'nearest' })
   }
 }, { flush: 'post' })
+defineExpose({refresh,loading})
 </script>
 
 <template>
-  <section class="panel hooks" aria-label="Webhook 脚本">
-    <div class="hook-head">
-      <h2>Webhook 脚本</h2>
-      <span v-if="catalog?.enabled && !failed" class="count">{{ catalog.scripts.length }}</span>
-      <button :disabled="loading" @click="refresh"><RefreshCw :size="16" :class="{ spinning: loading }"/>刷新</button>
-    </div>
-    <div v-if="failed || !catalog?.scripts.length" class="empty" role="status">
-      <SquareTerminal :size="32" />
-      <span v-if="loading">正在查找脚本…</span>
-      <span v-else-if="failed">无法获取脚本，请刷新重试</span>
-      <span v-else-if="!catalog?.enabled">Mac 上未启用 Webhook</span>
-      <span v-else>没有可执行的脚本</span>
-    </div>
-    <div v-show="!failed && catalog?.scripts.length" ref="list" class="groups">
-      <section v-for="[directory, scripts] in groups" :key="directory" class="hook-list">
-        <h3>
-          <button class="folder" :aria-expanded="!collapsed.has(directory)" @click="toggleFolder(directory, scripts)">
-            <Folder :size="18" class="folder-icon"/>
-            <span>{{ directory || '根目录' }}</span>
-            <span class="count">{{ scripts.length }}</span>
-            <ChevronDown :size="17" class="arrow"/>
-          </button>
-        </h3>
-        <div v-show="!collapsed.has(directory)" class="rows">
-          <WebhookRow v-for="script in scripts" :key="script.path" :script="script"
-            :expanded="expanded === script.path" :loading="loading"
-            @failure="emit('failure', $event)" @toggle="emit('select', expanded === script.path ? '' : script.path)" />
-        </div>
-      </section>
-    </div>
+  <section class="hooks" aria-label="API 手册" ref="list">
+    <p v-if="failed" role="alert">无法获取接口，请刷新重试</p>
+    <p v-else-if="!catalog">正在加载…</p>
+    <p v-else-if="!groups.length && !nativeGroups.length">未找到匹配的接口</p>
+    <section v-for="section in nativeGroups" :key="section.title" class="panel block">
+      <h2><component :is="section.icon" :size="19"/>{{ section.title }}</h2>
+      <div class="rows">
+        <NativeGroup v-for="[group,items] in section.groups" :key="group" :group="group" :items="items" :searching="!!term.trim()"/>
+      </div>
+    </section>
+    <section v-for="[directory,scripts] in groups" :key="directory" class="panel block">
+      <h2><button class="folder" :aria-expanded="!collapsed.has(directory)" @click="toggleFolder(directory,scripts)">
+        <Folder :size="19"/>{{ folderTitle(directory) }}
+        <small>{{ scripts.length }}</small><ChevronDown :size="17"/>
+      </button></h2>
+      <div v-show="!collapsed.has(directory)" class="rows">
+        <WebhookRow v-for="script in scripts" :key="script.path" :script="script" :loading="loading"
+          :expanded="expanded === script.path" @toggle="emit('select', expanded === script.path ? '' : script.path)"/>
+      </div>
+    </section>
   </section>
 </template>
-
 <style scoped>
-.hooks {padding:16px 26px 20px}
-.hook-head {display:flex;align-items:center;gap:9px;padding:0 3px 12px}
-.hook-head h2 {margin:0;font-size:18px}
-.count {font-size:12px;font-weight:600;color:var(--muted);background:var(--inset);border-radius:10px;padding:1px 7px}
-.hook-head button {margin-left:auto;height:40px;padding:0 6px;color:var(--tint);font-size:14px}
-.hook-list {background:var(--selected);border-radius:16px;border:1px solid var(--stroke)}
-.hook-list + .hook-list {margin-top:12px}
-.folder {width:100%;min-height:44px;padding:8px 18px;justify-content:flex-start;gap:9px;font-size:15px;font-weight:600;text-align:left;overflow-wrap:anywhere;border-radius:15px;background:var(--inset)}
-.folder[aria-expanded=true] {border-radius:15px 15px 0 0}
-.folder-icon {color:var(--tint);fill:color-mix(in srgb,var(--tint) 12%,transparent)}
-.arrow {margin-left:auto;color:var(--muted)}
-.folder[aria-expanded=false] .arrow {transform:rotate(-90deg)}
-.rows {border-top:1px solid var(--stroke)}
-.empty {display:grid;place-content:center;justify-items:center;gap:12px;color:var(--muted);min-height:220px;border-top:1px solid var(--stroke)}
-@media(prefers-reduced-motion:no-preference) {
-  .spinning {animation:spin 1s linear infinite}
-  @keyframes spin {to {transform:rotate(360deg)}}
-}
-@media(max-width:660px) {
-  .hooks {padding:12px 14px 15px;border-radius:23px}
-  .hook-head {padding-bottom:9px}
-  .folder {padding-inline:14px}
-}
+.hooks {display:grid;gap:15px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.block {padding:12px 16px 16px;border-radius:23px}
+h2,.folder {display:flex;justify-content:flex-start;align-items:center;gap:9px;min-height:40px;font-size:17px;font-weight:620;text-align:left}
+h2>svg,.folder svg:first-child {color:var(--tint)}
+.folder {width:100%}
+.folder svg:last-child {margin-left:auto;color:var(--muted)}
+.folder[aria-expanded=false] svg:last-child {transform:rotate(-90deg)}
+small {font-size:12px;padding:2px 7px;border-radius:12px;background:var(--inset);color:var(--muted)}
+.rows {margin-top:6px;background:var(--selected);border:1px solid var(--stroke);border-radius:15px}
+@media(max-width:400px){.block {padding:9px 10px 11px}}
 </style>

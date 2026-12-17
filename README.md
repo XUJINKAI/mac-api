@@ -3,12 +3,12 @@
 mac-api 让你用手机或电脑上的浏览器遥控 Mac。你可以在网页上控制多媒体播放、调节系统音量，也可以通过 Webhook 调用 Mac 上的本地脚本。
 
 <p align="center">
-  <img src="docs/images/mac-api.png" width="600" alt="Mac 遥控器手机界面，左侧为音乐播放和音量控制，右侧为 Webhook 示例脚本、cURL 命令和执行结果">
+  <img src="docs/images/mac-api.png" width="600" alt="Mac 遥控器手机界面，左侧为音乐播放、音量和多媒体快捷操作，右侧为 API 手册及 Webhook 分组">
 </p>
 
 - **音乐与播客**　搜索 Apple Music 资料库、播放歌单，或搜索 Apple 播客并点播单集。
 - **其他播放器**　实时查看 IINA、Edge 等应用的播放进度，控制 macOS 当前的主播放器。
-- **脚本调用**　启用 Webhook 后，点右上角「脚本」即可选择脚本、填写参数并查看执行结果。也可以直接发送 POST 请求。默认关闭。
+- **脚本调用**　启用 Webhook 后，在播放器下使用[自定义面板](docs/Dashboard.md)，或点右上角的问号按钮查看接口、复制 cURL 和执行脚本。也可以直接发送 POST 请求。默认关闭。
 
 ## 构建
 
@@ -40,7 +40,7 @@ mac-api 让你用手机或电脑上的浏览器遥控 Mac。你可以在网页�
 ./dist/mac-api --config Examples/config.json
 ```
 
-在 [示例网页](http://127.0.0.1:8788/) 切换到「脚本」，展开「回显文本」，输入 `Hello` 后点「执行」。也可以在另一个终端发送请求，收到 `Hello` 即表示调用成功。
+在 [示例网页](http://127.0.0.1:8788/) 点击右上角的问号按钮，展开「回显文本」，输入 `Hello` 后点「测试」。也可以在另一个终端发送请求，收到 `Hello` 即表示调用成功。
 
 ```sh
 curl --data-binary 'Hello' http://127.0.0.1:8788/c/notify/echo

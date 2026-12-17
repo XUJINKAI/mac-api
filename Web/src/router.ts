@@ -6,6 +6,7 @@ export const PODCASTS = 'com.apple.podcasts'
 type Route = { player?: string } | { script: string }
 
 export function parseRoute(hash: string): Route {
+  if (hash === '#/api') return {script:''}
   if (hash === '#/music') return { player: MUSIC }
   if (hash === '#/podcasts') return { player: PODCASTS }
   if (hash === '#/scripts' || hash.startsWith('#/scripts/')) {
@@ -22,7 +23,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function routeHash(route: Route): string {
-  if ('script' in route) return '#/scripts' + route.script
+  if ('script' in route) return route.script ? '#/scripts' + route.script : '#/api'
   if (route.player === MUSIC) return '#/music'
   if (route.player === PODCASTS) return '#/podcasts'
   return route.player ? '#/player/' + encodeURIComponent(route.player) : ''
