@@ -187,7 +187,7 @@ form button {min-height:38px}
 .mini-player .transport svg {width:19px}
 .mini-player .transport small {font-size:8px}
 .mini-player .transport .mainButton svg {width:21px}
-.toast {position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:#242437ef;color:white;font-size:14px;padding:13px 20px;border-radius:16px;box-shadow:var(--shadow);width:max-content;max-width:88vw}
+.toast {position:fixed;z-index:20;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#242437ef;color:white;font-size:14px;padding:10px 15px;border-radius:14px;box-shadow:var(--shadow);width:max-content;max-width:88vw}
 
 @media(max-width:660px) {
   main {--top:20px;--side:14px;--bottom:16px;max-width:480px}
@@ -203,11 +203,12 @@ form button {min-height:38px}
   .transport {margin-top:7px}
   .transport button {width:42px;height:42px}
   .transport .mainButton {width:54px;height:54px}
-  .sound {padding:6px 0 0;grid-template-columns:40px minmax(0,1fr);gap:6px}
-  .device {width:40px}
+  .sound {padding:6px 0 0;grid-template-columns:minmax(0,1fr) 40px;gap:10px}
+  .device {order:1;width:40px}
   .device span {display:none}
   .levels {gap:10px}
-  .levels button {order:1;width:40px}
+  .levels b {display:none}
+  .levels .volume-toggle {width:40px}
   [role=tab] {flex-basis:70px;padding:0 3px;font-size:13px;gap:3px;min-height:40px}
   [role=tab] svg,.bars {width:15px}
   .playing-dot {width:6px;height:6px;top:5px;right:5px}

@@ -6,7 +6,7 @@ import { curlCommand } from './curl'
 import CurlPreview from './CurlPreview.vue'
 
 const props = defineProps<{ script: Webhook; expanded: boolean; loading: boolean }>()
-defineEmits<{ toggle: [] }>()
+const emit = defineEmits<{ toggle: []; failure: [error: unknown] }>()
 
 const title = computed(() => props.script.form?.title || props.script.path.split('/').at(-1))
 const body = computed(() => props.script.form ? props.script.form.body : { label: '正文', required: false })
@@ -54,8 +54,10 @@ async function execute(button?: WebhookButton) {
   running.value = true
   result.value = undefined
   try {
-    result.value = await runWebhook(props.script.path, body.value ? text.value : '', params)
-  } catch {
+    result.value = await runWebhook(props.script, body.value ? text.value : '', params)
+    if (!result.value.ok) emit('failure', new Error('脚本执行失败 · ' + result.value.status))
+  } catch (error) {
+    emit('failure', error)
     result.value = { ok: false, status: 0, output: '连接中断，无法确认执行结果。' }
   } finally { running.value = false }
 }

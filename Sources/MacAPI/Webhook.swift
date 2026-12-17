@@ -89,6 +89,7 @@ struct ScriptCatalog: Encodable, Sendable {
         let path: String
         let directory: String
         let parameters: [String]
+        let timeout: Int
         let form: ScriptForm?
     }
 
@@ -176,7 +177,7 @@ struct ScriptMount: Sendable {
             let options = script.options
             let folder = path.dropFirst(prefix.count + 1).split(separator: "/").dropLast().joined(separator: "/")
             return ScriptCatalog.Entry(
-                path: path, directory: folder, parameters: options.allowedParameters, form: options.form)
+                path: path, directory: folder, parameters: options.allowedParameters, timeout: options.timeout ?? 30, form: options.form)
         }
     }
 

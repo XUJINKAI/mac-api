@@ -5,7 +5,7 @@ import WebhookRow from './WebhookRow.vue'
 import { request, type Webhook } from './api'
 
 const props = defineProps<{ active: boolean; expanded: string }>()
-const emit = defineEmits<{ select: [path: string]; missing: [] }>()
+const emit = defineEmits<{ select: [path: string]; missing: []; failure: [error: unknown] }>()
 const catalog = ref<{ enabled: boolean; scripts: Webhook[] }>()
 const list = ref<HTMLElement>()
 const loading = ref(false)
@@ -82,7 +82,7 @@ watch([() => props.expanded, loading], () => {
         <div v-show="!collapsed.has(directory)" class="rows">
           <WebhookRow v-for="script in scripts" :key="script.path" :script="script"
             :expanded="expanded === script.path" :loading="loading"
-            @toggle="emit('select', expanded === script.path ? '' : script.path)" />
+            @failure="emit('failure', $event)" @toggle="emit('select', expanded === script.path ? '' : script.path)" />
         </div>
       </section>
     </div>

@@ -47,7 +47,7 @@
 
 `monitor` 表示是否收到有效的监听快照。无主播放器时省略 `active`。每个应用最多一行，按应用标识识别，应用名称可通过 `displayName` 获取。`active` 对应系统返回的主播放器进程，暂停后也可能保留。它与浏览器当前查看的标签相互独立。时间戳为 Unix 毫秒，媒体时长和位置为秒。缺失的数据可以省略，包括 `artwork`（封面相对 URL）、`position`、`duration`、音量值及静音状态。
 
-SSE 建连即发一次 `state` 事件，此后发送完整快照，空闲时每 15 秒发送心跳注释。系统媒体通知会触发刷新，另有 5 秒补查。音量每秒检查。监听快照超过 15 秒未更新时清除旧播放器。客户端重连后按新快照恢复。
+SSE 建连即发一次 `state` 事件，此后发送完整快照，空闲时每 15 秒发送`heartbeat` 事件。系统媒体通知会触发刷新，另有 5 秒补查。音量每秒检查。监听快照超过 15 秒未更新时清除旧播放器。客户端重连后按新快照恢复。
 
 ```js
 const events = new EventSource('/events')
@@ -134,7 +134,7 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
 
 设为 `"prefix": "/"` 时，`scripts/jobs/run.sh` 对应 `POST /jobs/run`。保留路径下的脚本不会出现在列表中，也不能通过 Webhook 调用。
 
-`GET /api/webhooks` 按需扫描配置的脚本目录，按调用路径排序，跳过禁用、重名、不可执行或配置无效的脚本。`directory` 表示脚本所在的相对目录，例如 `jobs/daily`，根目录用空字符串表示。它不含 URL 前缀或本机绝对路径。未启用时返回 `{"enabled":false,"scripts":[]}`。示例配置的响应如下。
+`GET /api/webhooks` 按需扫描配置的脚本目录，按调用路径排序，跳过禁用、重名、不可执行或配置无效的脚本。`directory` 表示脚本所在的相对目录，例如 `jobs/daily`，根目录用空字符串表示。它不含 URL 前缀或本机绝对路径。`timeout` 表示脚本的执行时限（秒）。未启用时返回 `{"enabled":false,"scripts":[]}`。示例配置的响应如下。
 
 ```json
 {
@@ -142,6 +142,7 @@ events.addEventListener('state', event => console.log(JSON.parse(event.data)))
   "scripts": [{
     "path": "/c/notify/echo",
     "directory": "notify",
+    "timeout": 5,
     "parameters": ["msg"],
     "form": { "title": "回显文本", "body": { "label": "消息", "required": true } }
   }]

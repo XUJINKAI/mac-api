@@ -123,7 +123,7 @@ actor Media {
                 offline()
             }
             if ContinuousClock.now - lastHeartbeat >= .seconds(15) {
-                for listener in listeners.values { listener.yield(ByteBuffer(string: ": keepalive\n\n")) }
+                for listener in listeners.values { listener.yield(ByteBuffer(string: "event: heartbeat\ndata: {}\n\n")) }
                 lastHeartbeat = .now
             }
             try? await Task.sleep(for: .seconds(1))
@@ -184,7 +184,11 @@ actor Media {
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         var pending = Data()
-                        while let chunk = try handle.read(upToCount: 65536), !chunk.isEmpty {
+                        // A fixed-size Foundation read can wait for the next snapshot
+                        // to fill the buffer. Drain the pipe as soon as bytes arrive.
+                        while true {
+                            let chunk = handle.availableData
+                            guard !chunk.isEmpty else { break }
                             pending.append(chunk)
                             while let end = pending.firstIndex(of: 10) {
                                 let snapshot = try JSONDecoder().decode(Snapshot.self, from: pending[..<end])

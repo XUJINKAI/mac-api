@@ -10,6 +10,7 @@ import PodcastEpisodes from './PodcastEpisodes.vue'
 import TransportButtons from './TransportButtons.vue'
 import PlaybackHint from './PlaybackHint.vue'
 import Cover from './Cover.vue'
+import { watchState } from './events'
 import { request, fetchPage, type State, type MusicModes, type Item } from './api'
 import { MUSIC, PODCASTS, usePanelRouter } from './router'
 
@@ -77,6 +78,36 @@ const isPodcast = computed(() => tab.value === PODCASTS)
 const readOnly = computed(() => tabs.value.some(item => item.id === tab.value && item.readOnly))
 const disabled = computed(() => !connected.value || readOnly.value || (!isMusic.value && !active.value))
 const volume = computed(() => state.volume)
+const targetVolume = ref<number>()
+const displayedVolume = computed(() => targetVolume.value ?? volume.value?.value)
+let settingVolume = false
+watch([connected, () => volume.value?.device, () => volume.value?.canSet], () => {
+  targetVolume.value = undefined
+}, { flush: 'sync' })
+
+// Keep one write in flight, coalescing intermediate positions on slow links.
+async function setVolume(value: number) {
+  targetVolume.value = value
+  if (settingVolume) return
+  settingVolume = true
+  try {
+    while (targetVolume.value != null) {
+      const sent: number = targetVolume.value
+      const start = performance.now()
+      const result = await request<State['volume']>('volume/set', { value: sent })
+      if (targetVolume.value === sent) {
+        state.volume = result
+        break
+      }
+      const delay = 50 - (performance.now() - start)
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+    }
+  } catch (e) { report(e) }
+  finally {
+    settingVolume = false
+    targetVolume.value = undefined
+  }
+}
 const deviceName = computed(() => volume.value?.device || '系统音量')
 const maximum = computed(() => Math.floor(active.value?.duration || 0))
 const seekable = computed(() => maximum.value > 0 && active.value?.position != null)
@@ -100,13 +131,11 @@ function patch<T extends object>(current: T, next: T) {
   Object.assign(current, next)
 }
 
-const source = new EventSource('/events')
 let receivedAt = performance.now()
 let errorTimer = 0
 let revision = 0
 const timer = window.setInterval(() => { elapsed.value = (performance.now() - receivedAt) / 1000 }, 300)
-source.addEventListener('state', event => {
-  const snapshot: State = JSON.parse(event.data)
+const stopWatching = watchState(snapshot => {
   if (snapshot.music.sampledAt !== state.music.sampledAt) {
     state.music.sampledAt = snapshot.music.sampledAt
     receivedAt = performance.now()
@@ -123,18 +152,20 @@ source.addEventListener('state', event => {
   })
   state.music.players.length = snapshot.music.players.length
   connected.value = true
-})
-source.onerror = () => { connected.value = false }
-onUnmounted(() => { source.close(); clearInterval(timer); clearTimeout(errorTimer) })
+}, () => { connected.value = false })
+onUnmounted(() => { stopWatching(); clearInterval(timer); clearTimeout(errorTimer) })
 
 function report(e: unknown) {
-  error.value = e instanceof Error ? e.message : '操作失败，请重试'
+  error.value = e instanceof Error && e.name === 'TimeoutError' ? '请求超时，未能确认结果'
+    : e instanceof TypeError ? '连接中断，未能确认结果'
+    : e instanceof Error && e.message ? e.message : '操作失败，请重试'
   clearTimeout(errorTimer)
-  errorTimer = window.setTimeout(() => { error.value = '' }, 4500)
+  errorTimer = window.setTimeout(() => { error.value = '' }, 3200)
 }
 async function post(path: string, data: object = {}) {
   const key = path + JSON.stringify(data)
-  if (!connected.value || pending.has(key)) return
+  if (!connected.value) return report(new Error('正在重新连接 Mac，命令未发送'))
+  if (pending.has(key)) return
   pending.add(key)
   try {
     await request(path, data)
@@ -370,13 +401,13 @@ function resultsScrolled(event: Event) {
           </button>
         </PlaybackHint>
         <div class="levels">
-          <button :disabled="!connected || !volume?.canMute" :aria-label="volume?.muted ? '取消静音' : '静音'"
+          <button class="volume-toggle" :disabled="!connected || !volume?.canMute" :aria-label="volume?.muted ? '取消静音' : '静音'"
             @click="post(volume?.muted ? 'volume/unmute' : 'volume/mute')">
             <VolumeX v-if="volume?.muted" /><Volume2 v-else />
           </button>
-          <Slider :max="100" :value="volume?.value ?? 0" label="系统音量" :disabled="!connected || !volume?.canSet"
-            @commit="post('volume/set', {value:$event})"/>
-          <b>{{ volume?.value != null ? volume.value + '%' : '—' }}</b>
+          <Slider live :max="100" :value="displayedVolume ?? 0" label="系统音量" :disabled="!connected || !volume?.canSet"
+            @commit="setVolume"/>
+          <b>{{ displayedVolume != null ? displayedVolume + '%' : '—' }}</b>
         </div>
       </section>
       <div v-if="isMusic || isPodcast" ref="launcher" class="launcher">
@@ -387,7 +418,7 @@ function resultsScrolled(event: Event) {
     </Transition>
     <Transition name="flip">
       <WebhookPanel v-show="scriptsOpen" :active="scriptsOpen" :inert="!scriptsOpen" :expanded="expanded"
-        @select="navigate({ script: $event })" @missing="navigate({ script: '' }, true)" />
+        @failure="report" @select="navigate({ script: $event })" @missing="navigate({ script: '' }, true)" />
     </Transition>
     </div>
     <dialog id="library" ref="library" :aria-label="isMusic ? '音乐资料库' : '播客搜索'" @cancel.prevent="show ? backToShows() : closeResults()">
@@ -398,7 +429,7 @@ function resultsScrolled(event: Event) {
             @search="search()" @playlists="playlistsOpen ? closeResults() : search(true)"/>
         </div>
         <PodcastEpisodes v-if="show" :show="show" :playing-title="connected && active?.playing ? active.title : undefined"
-          @back="backToShows"/>
+          @failure="report" @back="backToShows"/>
         <div v-else-if="searching || hits" class="result-heading" role="status">
           <span v-if="searching">{{ playlistsOpen ? '正在读取歌单…' : '正在搜索…' }}</span>
           <span v-else-if="hits">{{ hits.playlists ? '歌单' : '“' + hits.query + '”' }} · {{ hits.items.length }}{{ hits.next ? '+' : '' }}</span>

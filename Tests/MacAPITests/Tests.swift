@@ -39,6 +39,7 @@ private func executable(_ file: URL) throws {
         try Data(#"{"timeout":120,"parameters":["name"]}"#.utf8).write(to: config)
         let script = try mount.lookup(path)
         #expect(script.options.timeout == 120)
+        #expect(try mount.list().first?.timeout == 120)
         #expect(try script.environment("name=hello%20world")["name"] == "hello world")
         #expect(throws: (any Error).self) { try script.environment("PATH=abc") }
         try Data(#"{"enabled":false}"#.utf8).write(to: config)

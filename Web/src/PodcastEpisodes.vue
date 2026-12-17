@@ -5,7 +5,7 @@ import { request, type Item } from './api'
 
 type Episode = { id: string; title: string; releaseDate?: string; duration?: number }
 const props = defineProps<{ show: Item; playingTitle?: string }>()
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; failure: [error: unknown] }>()
 const episodes = ref<Episode[]>()
 const failed = ref(false)
 const sending = ref('')
@@ -39,6 +39,7 @@ async function playEpisode(id: string) {
     sent.value = id
     timer = window.setTimeout(() => { sent.value = '' }, 3000)
   } catch (error) {
+    emit('failure', error)
     failure.value = id
     message.value = error instanceof Error ? error.message : '播放失败，请重试'
   }
