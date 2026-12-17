@@ -33,7 +33,7 @@ main {
 header,.levels,.transport,.times,.device,form {display:flex;align-items:center}
 header {gap:11px;margin-bottom:20px;padding:0 4px}
 h1 {font-size:21px;letter-spacing:-.5px}
-.logo {display:grid;place-items:center;background:linear-gradient(145deg,#578aff,#5651d9);color:white;width:34px;height:34px;border-radius:10px;box-shadow:inset 0 1px #ffffff73,0 3px 8px #4b49cb25}
+.logo {display:block;flex:none;border-radius:23%;box-shadow:0 3px 8px #13235a26}
 .api-actions {display:flex;align-items:center;margin-left:auto;margin-right:-5px}
 header .filter {flex:1;height:39px;border-radius:14px;background:var(--selected);padding:0 12px;font-size:16px}
 .api-actions button {width:44px;height:44px;color:var(--muted);border-radius:50%}
@@ -48,13 +48,22 @@ header .filter {flex:1;height:39px;border-radius:14px;background:var(--selected)
   @keyframes expandFilter {from {opacity:0;transform:scaleX(.75)}}
   .refreshing {animation:refreshIcon .8s linear infinite}
   @keyframes refreshIcon {to {transform:rotate(360deg)}}
+  /* Hide the entire back face, including independently composited player layers. */
+  .remote-face {--edge-angle:-90deg}
+  .hooks {--edge-angle:90deg}
   .flip-enter-active,.flip-leave-active {
-    transform:perspective(1500px) rotateY(0);backface-visibility:hidden;
-    transition:transform .48s cubic-bezier(.45,0,.25,1);pointer-events:none
+    pointer-events:none;transform-origin:center top;animation:flipOut .48s linear both
   }
   .flip-leave-active {position:absolute;inset:0 0 auto}
-  .remote-face.flip-enter-from,.remote-face.flip-leave-to {transform:perspective(1500px) rotateY(-180deg)}
-  .hooks.flip-enter-from,.hooks.flip-leave-to {transform:perspective(1500px) rotateY(180deg)}
+  .flip-enter-active {animation-name:flipIn}
+  @keyframes flipOut {
+    0% {transform:perspective(1500px) rotateY(0);visibility:visible;animation-timing-function:ease-in}
+    50%,100% {transform:perspective(1500px) rotateY(var(--edge-angle));visibility:hidden}
+  }
+  @keyframes flipIn {
+    0%,50% {transform:perspective(1500px) rotateY(var(--edge-angle));visibility:hidden;animation-timing-function:ease-out}
+    100% {transform:perspective(1500px) rotateY(0);visibility:visible}
+  }
 }
 
 .panel {min-width:0;border:1px solid var(--edge);border-radius:26px;background:var(--panel);box-shadow:var(--shadow);backdrop-filter:blur(28px) saturate(140%)}
@@ -97,7 +106,7 @@ h2 {text-wrap:balance;margin:6px 0 3px;font-size:clamp(20px,2.6vw,24px);line-hei
 .byline,.results span,.results small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 p {font-size:13px;color:var(--muted);line-height:1.55}
 .byline {font-size:14px;margin-top:2px}
-.slider {height:30px;position:relative;display:flex;align-items:center;flex:1;touch-action:none;user-select:none}
+.slider {height:30px;position:relative;display:flex;align-items:center;flex:1;touch-action:pan-y pinch-zoom;user-select:none}
 .track {position:relative;background:var(--stroke);height:5px;border-radius:8px;flex:1}
 .range {position:absolute;height:100%;border-radius:8px;background:var(--tint)}
 .thumb {display:block;width:18px;height:18px;background:white;border-radius:50%;box-shadow:0 1px 5px #24263c4d,0 0 0 .5px #24263c14}

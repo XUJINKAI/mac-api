@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, onUnmounted, watch, watchEffect, nextTick } from 'vue'
 import { TabsRoot, TabsList, TabsTrigger, TabsContent } from 'reka-ui'
-import { AudioLines, Music2, Podcast, Volume2, VolumeX, Play, Shuffle,
+import { Music2, Podcast, Volume2, VolumeX, Play, Shuffle,
   Repeat, Repeat1, ChevronRight, ChevronDown, MonitorPlay, CircleQuestionMark, Search, RefreshCw, X } from '@lucide/vue'
 import OutputPicker from './OutputPicker.vue'
 import Dashboard from './Dashboard.vue'
@@ -397,7 +397,7 @@ function resultsScrolled(event: Event) {
       <input v-if="scriptsOpen && searchingAPI" ref="apiSearch" v-model="apiQuery" class="filter" type="search"
         aria-label="搜索 API" placeholder="搜索名称、路径或方法" @keydown.esc.prevent="toggleSearch">
       <template v-else>
-        <div class="logo"><AudioLines :size="21" /></div>
+        <img class="logo" src="/assets/mark.svg" alt="" width="34" height="34">
         <h1>{{ scriptsOpen ? 'API 手册' : 'Mac 遥控器' }}</h1>
       </template>
       <div class="api-actions">

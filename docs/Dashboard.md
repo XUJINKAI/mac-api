@@ -11,7 +11,7 @@ panels:
       - type: composer
         placeholder: 输入要回显的内容
         targets:
-          - { label: 回显, action: /c/notify/echo }
+          - { label: 回显, icon: send, action: /c/notify/echo }
       - type: button
         label: 测试回显
         icon: play
@@ -38,7 +38,7 @@ hidden: []
 | group、divider | 带 label 的折叠组或单独的分隔线。 |
 | button | 点击执行，可用 confirm 指定确认文字。 |
 | buttons | 复用 JSON 的 form.buttons 或指定 options，格式相同。 |
-| composer | targets 为 label 与 action 的数组，共用正文输入框，默认选择第一项。支持 Command/Ctrl + Enter。 |
+| composer | targets 为 label、可选 icon 与 action 的数组，共用正文输入框，默认选择第一项。支持 Command/Ctrl + Enter。 |
 | form | 默认弹出表单。presentation 可设 sheet、inline 或 collapse。 |
 
 单脚本组件使用 `script` 或 `action` 二选一。后者可写路径字符串或包含 path、query 和 body 的对象。label 可覆盖脚本标题。按钮颜色有 blue、pink、orange、purple、green、red。图标有 tv、music、radio、bell、power、speaker、send、zap、house、monitor、play、terminal、star 和 layout-grid。

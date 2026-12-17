@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch, type Component } from 'vue'
-import { ArrowUp, LoaderCircle, ChevronRight, X, Terminal } from '@lucide/vue'
+import { ArrowUp, ChevronDown, Send, LoaderCircle, ChevronRight, X, Terminal } from '@lucide/vue'
+import ChoiceMenu from './ChoiceMenu.vue'
 import { bind, inputs, type Item } from './dashboard'
 import { runWebhook, type Webhook, type WebhookButton } from './api'
 
@@ -8,6 +9,15 @@ const props = defineProps<{item:Item; scripts:Map<string,Webhook>; icons:Record<
 const emit = defineEmits<{failure:[unknown]}>()
 const item = props.item
 const index = ref(0)
+const choosing = ref(false)
+const targets = computed(() => (item.targets || []).map((target,i) => ({
+  id:String(i), label:target.label, disabled:!props.scripts.has(target.action.path),
+  icon:target.icon && Object.hasOwn(props.icons,target.icon) ? props.icons[target.icon] : Send,
+})))
+function chooseTarget(id:string) {
+  index.value = Number(id)
+  choosing.value = false
+}
 const action = computed(()=>item.targets?.[index.value]?.action ?? item.action ?? {path:item.script || ''})
 const script = computed(()=>props.scripts.get(action.value.path))
 const name = computed(()=>item.label || script.value?.form?.title || action.value.path.split('/').pop())
@@ -45,7 +55,6 @@ async function execute(option?:WebhookButton) {
     const data = bind(hook,action.value,kind.value==='form' ? values : {},option)
     const response = await runWebhook(hook,kind.value==='composer'?draft.value:data.body,data.query)
     if (!response.ok) throw Error('脚本执行失败 · '+response.status)
-    if (kind.value==='composer') draft.value=''
     sheet.value?.close?.()
   } catch(e) {
     emit('failure',e)
@@ -67,11 +76,14 @@ async function execute(option?:WebhookButton) {
       <textarea v-model="draft" :placeholder="item.placeholder || '输入消息…'" :aria-label="item.placeholder || '消息'" rows="3" :disabled="running"
         @keydown.meta.enter.prevent="draft.trim() && execute()" @keydown.ctrl.enter.prevent="draft.trim() && execute()"/>
       <div class="bottom">
-        <select v-model="index" aria-label="发送目标" :disabled="running">
-          <option v-for="(target,i) in item.targets" :key="i" :value="i" :disabled="!scripts.has(target.action.path)">
-            {{ target.label }}{{ scripts.has(target.action.path)?'':' · 不可用' }}
-          </option>
-        </select>
+        <ChoiceMenu v-model:open="choosing" title="发送目标" :options="targets" :selected="String(index)"
+          :busy="running" @select="chooseTarget">
+          <button type="button" class="target" :aria-label="'发送目标，'+targets[index].label" :disabled="running">
+            <component :is="targets[index].icon" :size="16" aria-hidden="true"/>
+            <span>{{ targets[index].label }}{{ targets[index].disabled?' · 不可用':'' }}</span>
+            <ChevronDown :size="15" aria-hidden="true"/>
+          </button>
+        </ChoiceMenu>
         <button class="send" :disabled="!script || running || !draft.trim()" aria-label="发送" @click="draft.trim() && execute()">
           <LoaderCircle v-if="running" class="spin"/><ArrowUp v-else/>
         </button>
@@ -128,7 +140,8 @@ async function execute(option?:WebhookButton) {
 textarea,select,input {font:inherit;color:inherit;background:var(--inset);border:0;padding:10px;border-radius:10px;font-size:16px;min-width:0;width:100%}
 .composer textarea {flex:1;padding:3px;resize:vertical;background:none;min-height:82px;outline:none}
 .bottom {justify-content:space-between}
-.bottom select {width:auto;max-width:72%;font-weight:550;color:var(--tint);font-size:14px;border-radius:24px;min-height:40px}
+.target {padding:0 12px;background:var(--inset);max-width:calc(100% - 52px);font-weight:550;color:var(--tint);font-size:14px;border-radius:24px;min-height:40px}
+.target span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .send,.choices .primary {background:var(--tint);color:white}
 .send {height:42px;width:42px;border-radius:50%}
 .sheet {color:var(--text);background:var(--selected);padding:18px;border:none;border-radius:22px}

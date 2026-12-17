@@ -34,6 +34,7 @@ struct Dashboard: Codable, Sendable {
         let options: [Option]?
     }
     struct Target: Codable, Sendable {
+        let icon: String?
         let label: String
         let action: Action
     }

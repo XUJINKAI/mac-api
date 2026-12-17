@@ -8,7 +8,7 @@ export type Field = {
 export type Item = {
   type?: string; label?: string; script?: string; icon?: string; color?: string
   action?: Action; children?: Item[]; columns?: number; placeholder?: string
-  confirm?: string; targets?: {label: string; action: Action}[]; fields?: Field[]
+  confirm?: string; targets?: {label: string; icon?: string; action: Action}[]; fields?: Field[]
   submit?: string; options?: WebhookButton[]; presentation?: string
 }
 type Panel = {title: string; icon?: string; children: Item[]; collapsed?: boolean}

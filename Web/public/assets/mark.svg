@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" width="360" height="360">
+  <defs>
+    <radialGradient id="night" cx=".13" cy="0" r="1.14">
+      <stop stop-color="#19347e"/><stop offset=".62" stop-color="#0a1850"/><stop offset="1" stop-color="#030c31"/>
+    </radialGradient>
+    <linearGradient id="cyan" x1=".12" y1=".98" x2=".75" y2=".04">
+      <stop stop-color="#18e8fb"/><stop offset=".5" stop-color="#08bafa"/><stop offset="1" stop-color="#72faff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".35" y1=".08" x2=".54" y2=".95">
+      <stop stop-color="#1329d6"/><stop offset=".32" stop-color="#334dff"/><stop offset=".8" stop-color="#372cdd"/><stop offset="1" stop-color="#251bb0"/>
+    </linearGradient>
+    <linearGradient id="violet" x1=".08" y1=".97" x2=".9" y2=".16">
+      <stop stop-color="#7aa6ff"/><stop offset=".5" stop-color="#935af9"/><stop offset="1" stop-color="#eba8ff"/>
+    </linearGradient>
+    <linearGradient id="pink" x1=".34" y1=".03" x2=".66" y2=".97">
+      <stop stop-color="#7021da"/><stop offset=".47" stop-color="#a35dff"/><stop offset="1" stop-color="#ef98ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="360" height="360" rx="81" fill="url(#night)"/>
+  <rect x="2" y="2" width="356" height="356" rx="80" fill="none" stroke="#668eff" stroke-opacity=".26" stroke-width="3"/>
+  <path fill="url(#fold)" d="M96 145Q102 103 126 103C164 103 174 161 202 221L169 262C139 262 134 233 121 196L102 153Z"/>
+  <path fill="url(#cyan)" d="M32 236C50 183 70 99 122 99Q150 99 166 143C134 89 117 163 90 240Q84 262 60 262C37 262 26 254 32 236Z"/>
+  <path fill="url(#pink)" d="M215 162L259 108C297 120 315 182 331 236Q339 262 302 262Q278 262 271 239L239 158Q232 143 215 162Z"/>
+  <path fill="url(#violet)" d="M143 248C155 260 161 235 180 183C197 133 217 99 249 99Q282 99 300 154C265 90 241 160 212 229Q200 262 170 262Q151 262 143 248Z"/>
+</svg>
